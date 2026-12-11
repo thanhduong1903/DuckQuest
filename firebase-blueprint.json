@@ -1,0 +1,217 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated OfficeQuest learner profile metadata (strictly owner-scoped, free of raw email PII in Firestore).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the learner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Learner display name shown inside the study hub.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional avatar URL from Google Auth profile.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "photoUrl", "createdAt", "updatedAt"]
+    },
+    "LearnerProgress": {
+      "title": "LearnerProgress",
+      "description": "Complete A1-C1 workplace English progress, SRS memory boxes, Shadowing mastery, missions, and test history.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this progress record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Cumulative XP earned across all sessions."
+        },
+        "duckCoins": {
+          "type": "integer",
+          "description": "Duck-Coin currency balance converted from learning XP and missions (5 XP = 1 Duck-Coin)."
+        },
+        "xpCoinRemainder": {
+          "type": "integer",
+          "description": "Unconverted remainder XP (0-4) carrying toward the next Duck-Coin."
+        },
+        "ownedItemIds": {
+          "type": "array",
+          "description": "Unlocked Duck Shop cosmetic item IDs owned by the learner."
+        },
+        "itemCounts": {
+          "type": "object",
+          "description": "Remaining stack counts for consumable Duck Shop items mapped by item ID."
+        },
+        "equippedCosmetics": {
+          "type": "object",
+          "description": "Currently equipped mascot hat, neck accessory, title, and badge frame IDs."
+        },
+        "activeBoosts": {
+          "type": "object",
+          "description": "Remaining active gameplay boost counters (xpBoostSessions, extraHeartSessions, missionBonusClaims)."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Current consecutive daily study streak."
+        },
+        "longestStreakDays": {
+          "type": "integer",
+          "description": "Best recorded consecutive daily study streak."
+        },
+        "lastPlayedDate": {
+          "type": "string",
+          "description": "Local YYYY-MM-DD of the most recent completed learning session.",
+          "maxLength": 16
+        },
+        "lastDailyResetDate": {
+          "type": "string",
+          "description": "Local YYYY-MM-DD when daily XP and missions were last reset.",
+          "maxLength": 16
+        },
+        "completedDates": {
+          "type": "array",
+          "description": "Recent up to 31 YYYY-MM-DD dates with completed activity."
+        },
+        "dailyXp": {
+          "type": "integer",
+          "description": "XP accumulated on the current day."
+        },
+        "dailyGoalXp": {
+          "type": "integer",
+          "description": "Daily XP target chosen by the learner (50-1000)."
+        },
+        "dailyMissions": {
+          "type": "object",
+          "description": "Current day's mission progress snapshot."
+        },
+        "unlockedLevels": {
+          "type": "array",
+          "description": "Ordered CEFR levels unlocked sequentially from A1 to C1."
+        },
+        "freeExploreUnlocked": {
+          "type": "boolean",
+          "description": "Must remain false to preserve sequential A1->C1 mastery."
+        },
+        "moduleProgress": {
+          "type": "object",
+          "description": "Best scores and completed skills mapped by topic ID (up to 100 topics across A1-C1)."
+        },
+        "masteredWordIds": {
+          "type": "array",
+          "description": "IDs of mastered vocabulary items."
+        },
+        "shadowedPhraseIds": {
+          "type": "array",
+          "description": "IDs of Shadowing drills practiced with passing accuracy."
+        },
+        "customVocabDecks": {
+          "type": "array",
+          "description": "Learner-created custom vocabulary decks."
+        },
+        "vocabSrs": {
+          "type": "object",
+          "description": "Spaced repetition review schedule mapped by word ID."
+        },
+        "vocabGameBestScores": {
+          "type": "object",
+          "description": "Best accuracy percentages per mini-game ID."
+        },
+        "testHistory": {
+          "type": "array",
+          "description": "Up to 30 recent periodic level test attempts."
+        },
+        "soundMuted": {
+          "type": "boolean",
+          "description": "Whether UI sound effects are muted."
+        },
+        "theme": {
+          "type": "string",
+          "description": "Selected UI theme identifier.",
+          "enum": ["game_lobby", "arcade", "pixel_rpg", "tabletop", "night_study"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud progress was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "xp",
+        "duckCoins",
+        "xpCoinRemainder",
+        "ownedItemIds",
+        "itemCounts",
+        "equippedCosmetics",
+        "activeBoosts",
+        "streakDays",
+        "longestStreakDays",
+        "lastPlayedDate",
+        "lastDailyResetDate",
+        "completedDates",
+        "dailyXp",
+        "dailyGoalXp",
+        "dailyMissions",
+        "unlockedLevels",
+        "freeExploreUnlocked",
+        "moduleProgress",
+        "masteredWordIds",
+        "shadowedPhraseIds",
+        "customVocabDecks",
+        "vocabSrs",
+        "vocabGameBestScores",
+        "testHistory",
+        "soundMuted",
+        "theme",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only user profile metadata indexed by Firebase Auth UID."
+    },
+    "/learnerProgress/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LearnerProgress"
+      },
+      "description": "Owner-only learner progress document synchronized across sessions and devices."
+    }
+  }
+}

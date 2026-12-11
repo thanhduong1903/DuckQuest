@@ -1,0 +1,415 @@
+@import url('https://fonts.googleapis.com/css2?family=Grandstander:ital,wght@0,100..900;1,100..900&display=swap');
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Grandstander', 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-cartoon: 'Grandstander', 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-sans: 'Grandstander', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Grandstander', ui-monospace, monospace;
+
+    --oq-desk-bg: #ABA7D6;
+    --oq-desk-dot: #8F89C2;
+    --oq-paper-bg: #332E63;
+    --oq-surface: #F6F1E5;
+    --oq-surface-muted: #EAE5F5;
+    --oq-surface-alt: #DDD6F0;
+    --oq-ink: #181424;
+    --oq-ink-body: #322C4A;
+    --oq-ink-muted: #554F73;
+    --oq-border-ink: #181424;
+    --oq-border-soft: #181424;
+    --oq-accent: #178A52;
+    --oq-track-dot: #B4ADD4;
+    --oq-highlight: rgba(82, 224, 154, 0.42);
+  }
+
+  .theme-lobby {
+    --oq-desk-bg: #ABA7D6;
+    --oq-desk-dot: #8F89C2;
+    --oq-paper-bg: #332E63;
+    --oq-surface: #F6F1E5;
+    --oq-surface-muted: #EAE5F5;
+    --oq-surface-alt: #DDD6F0;
+    --oq-ink: #181424;
+    --oq-ink-body: #322C4A;
+    --oq-ink-muted: #554F73;
+    --oq-border-ink: #181424;
+    --oq-border-soft: #181424;
+    --oq-accent: #178A52;
+    --oq-track-dot: #B4ADD4;
+    --oq-highlight: rgba(82, 224, 154, 0.42);
+  }
+
+  .dark {
+    --oq-desk-bg: #161526;
+    --oq-desk-dot: #2B2A48;
+    --oq-paper-bg: #1F2138;
+    --oq-surface: #292B48;
+    --oq-surface-muted: #22243E;
+    --oq-surface-alt: #323557;
+    --oq-ink: #F2EFFA;
+    --oq-ink-body: #D6D0F0;
+    --oq-ink-muted: #ACA6CF;
+    --oq-border-ink: #4E517A;
+    --oq-border-soft: #4E517A;
+    --oq-accent: #52E09A;
+    --oq-track-dot: #4E517A;
+    --oq-highlight: rgba(82, 224, 154, 0.3);
+  }
+
+  html, body {
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--oq-desk-bg);
+    color: var(--oq-ink);
+    min-height: 100dvh;
+  }
+
+  h1, h2, .font-display {
+    font-family: var(--font-cartoon);
+    text-wrap: balance;
+  }
+
+  .font-cartoon {
+    font-family: var(--font-cartoon);
+    text-wrap: balance;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes wavePulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes gentleShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+@keyframes cardPop {
+  0% { transform: scale(0.96); opacity: 0.7; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes floatXpBurst {
+  0% {
+    transform: translateY(10px) scale(0.85);
+    opacity: 0;
+  }
+  20% {
+    transform: translateY(-4px) scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-46px) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes confettiDrop {
+  0% {
+    transform: translate3d(0, -10px, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--tx, 20px), var(--ty, 110px), 0) rotate(var(--rot, 240deg));
+    opacity: 0;
+  }
+}
+
+@keyframes screenConfettiFall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg) scale(0.9);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(var(--sway-x, 36px), 48vh, 0) rotate(calc(var(--spin, 540deg) * 0.5)) scale(1);
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, -28px), 112vh, 0) rotate(var(--spin, 540deg)) scale(0.88);
+    opacity: 0;
+  }
+}
+
+@keyframes leafSway {
+  0%, 100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.animate-wave {
+  animation: wavePulse 0.75s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  transform-origin: center;
+}
+
+.animate-shake {
+  animation: gentleShake 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-card-pop {
+  animation: cardPop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-xp-burst {
+  animation: floatXpBurst 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-confetti {
+  animation: confettiDrop 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-screen-confetti {
+  animation: screenConfettiFall var(--fall-duration, 2400ms) cubic-bezier(0.22, 0.61, 0.36, 1) var(--fall-delay, 0ms) both;
+  will-change: transform, opacity;
+}
+
+.animate-leaf-sway {
+  animation: leafSway 4.2s ease-in-out infinite;
+  transform-origin: top left;
+}
+
+.animate-gentle-float {
+  animation: gentleFloat 3.4s ease-in-out infinite;
+}
+
+/* 3D Card Flip Utilities */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Tactile Hand-Inked Journal Button */
+.btn-game-3d {
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+.btn-game-3d:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+/* Hide scrollbars while keeping horizontal tab scrollability */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Dotted parchment progress track */
+.bg-dotted-track {
+  background-image: radial-gradient(var(--oq-track-dot) 1.25px, transparent 1.25px);
+  background-size: 7px 7px;
+  background-color: var(--oq-surface);
+}
+
+/* Warm Botanical Parchment Desk Canvas */
+.bg-parchment-desk {
+  background-color: #DFD2B6;
+  background-image:
+    radial-gradient(at 15% 15%, rgba(148, 174, 101, 0.18) 0px, transparent 48%),
+    radial-gradient(at 85% 20%, rgba(164, 150, 189, 0.16) 0px, transparent 45%),
+    radial-gradient(at 50% 90%, rgba(222, 112, 101, 0.12) 0px, transparent 50%),
+    radial-gradient(#BFAE8C 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
+}
+
+/* Aged Forest Desk Canvas (Tabletop Theme) */
+.bg-forest-desk {
+  background-color: #364335;
+  background-image:
+    radial-gradient(at 20% 20%, rgba(148, 174, 101, 0.22) 0px, transparent 50%),
+    radial-gradient(at 80% 80%, rgba(230, 185, 77, 0.12) 0px, transparent 50%),
+    radial-gradient(#4A5948 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+/* Midnight Cartoon Study Canvas (Dark Theme) */
+.bg-night-desk {
+  background-color: #161526;
+  background-image:
+    radial-gradient(ellipse 80% 60% at 15% 15%, rgba(111, 107, 159, 0.22) 0%, transparent 65%),
+    radial-gradient(ellipse 65% 55% at 88% 82%, rgba(82, 224, 154, 0.1) 0%, transparent 65%),
+    radial-gradient(#2B2A48 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+/* Main Stage Surface (Royal Indigo Board in Light, Midnight Indigo Board in Dark) */
+.bg-journal-paper {
+  background: linear-gradient(160deg, #3A356E 0%, #2C2757 62%, #24204A 100%);
+  color: #FFFFFF;
+}
+
+.dark .bg-journal-paper {
+  background: linear-gradient(160deg, #242642 0%, #1C1E35 62%, #17182B 100%);
+  color: #F2EFFA;
+}
+
+/* Crisp Cream/White Cartoon Inner Card Surface inside Royal Indigo Boards */
+.journal-inner-card {
+  background-color: #FFFFFF;
+  color: #181424;
+  border: 3px solid #181424;
+  box-shadow: 0 4px 0 #181424;
+}
+
+.dark .journal-inner-card {
+  background-color: #292B48;
+  color: #F2EFFA;
+  border: 2.5px solid #4E517A;
+  box-shadow: 0 4px 0 #0D0C18;
+}
+
+.journal-soft-panel {
+  background-color: #F6F1E5;
+  color: #181424;
+  border: 2.5px solid #181424;
+}
+
+.dark .journal-soft-panel {
+  background-color: #22243E;
+  color: #F2EFFA;
+  border: 2px solid #4E517A;
+}
+
+/* Emerald marker highlight underline */
+.marker-highlight {
+  background: linear-gradient(180deg, transparent 58%, var(--oq-highlight) 58%, var(--oq-highlight) 92%, transparent 92%);
+  padding: 0 5px;
+}
+
+/* Pinterest-inspired Cartoon Game Lobby Canvas & Royal Indigo Board */
+.bg-lobby-lavender {
+  background-color: #ABA7D6;
+  background-image:
+    radial-gradient(ellipse 80% 60% at 15% 15%, rgba(255, 255, 255, 0.28) 0%, transparent 65%),
+    radial-gradient(ellipse 65% 55% at 88% 82%, rgba(92, 82, 165, 0.28) 0%, transparent 65%),
+    linear-gradient(155deg, #B9B5DF 0%, #9E99CD 52%, #8F89C2 100%);
+}
+
+.bg-lobby-board {
+  background: linear-gradient(160deg, #3A356E 0%, #2C2757 62%, #24204A 100%);
+}
+
+.bg-lobby-board-dark {
+  background: linear-gradient(160deg, #242642 0%, #1C1E35 62%, #17182B 100%);
+}
+
+.text-cartoon-outline {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px #181424;
+  text-shadow: 0 2px 0 #181424;
+}
+
+.dark .text-cartoon-outline {
+  -webkit-text-stroke-color: #0D0C18;
+  text-shadow: 0 2px 0 #0D0C18;
+}
+
+.text-cartoon-crisp {
+  text-shadow: 0 1.5px 0 #181424;
+}
+
+.dark .text-cartoon-crisp {
+  text-shadow: 0 1.5px 0 #0D0C18;
+}
+
+.lobby-btn-emerald {
+  background: linear-gradient(180deg, #52E09A 0%, #3ACA83 100%);
+  border: 3px solid #181424;
+  box-shadow: 0 5px 0 #181424;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), filter 120ms ease;
+}
+.lobby-btn-emerald:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+.lobby-btn-emerald:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #181424;
+}
+
+.lobby-btn-cream {
+  background: linear-gradient(180deg, #F6F1E5 0%, #E5DEC9 100%);
+  border: 3px solid #181424;
+  box-shadow: 0 4px 0 #181424;
+  color: #181424;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1), filter 120ms ease;
+}
+.lobby-btn-cream:hover:not(:disabled) {
+  filter: brightness(1.03);
+}
+.lobby-btn-cream:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #181424;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-wave,
+  .animate-shake,
+  .animate-card-pop,
+  .animate-xp-burst,
+  .animate-confetti,
+  .animate-screen-confetti,
+  .animate-leaf-sway,
+  .animate-gentle-float {
+    animation: none !important;
+    transition: none !important;
+  }
+  .animate-screen-confetti {
+    display: none !important;
+  }
+}
