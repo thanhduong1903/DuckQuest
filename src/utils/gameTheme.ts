@@ -1,4 +1,4 @@
-import { GameThemeId } from '../types/game';
+import { GameThemeId, LevelId } from '../types/game';
 
 export interface GameThemeSpec {
   id: GameThemeId;
@@ -125,34 +125,79 @@ export const GAME_THEMES: Record<GameThemeId, GameThemeSpec> = {
 export interface CareerRankInfo {
   titleVi: string;
   tierNum: number;
+  requiredLevel: LevelId;
   nextThreshold: number;
   pctToNext: number;
+  nextRankTitleVi: string | null;
+  nextRequiredLevel: LevelId | null;
+  waitingForLevelUnlock: boolean;
+  isMaxRank: boolean;
 }
 
-export function getCareerRank(xp: number): CareerRankInfo {
-  const tiers = [
-    { min: 0, titleVi: 'Thực tập sinh' },
-    { min: 150, titleVi: 'Nhân viên chính thức' },
-    { min: 400, titleVi: 'Chuyên viên cao cấp' },
-    { min: 800, titleVi: 'Trưởng nhóm dự án' },
-    { min: 1400, titleVi: 'Giám đốc điều hành' },
-  ];
+const CAREER_TIERS: {
+  tierNum: number;
+  minXp: number;
+  requiredLevel: LevelId;
+  titleVi: string;
+}[] = [
+  { tierNum: 1, minXp: 0, requiredLevel: 'A1', titleVi: 'Thực tập sinh' },
+  { tierNum: 2, minXp: 500, requiredLevel: 'A2', titleVi: 'Nhân viên chính thức' },
+  { tierNum: 3, minXp: 1500, requiredLevel: 'B1', titleVi: 'Chuyên viên cao cấp' },
+  { tierNum: 4, minXp: 3500, requiredLevel: 'B2', titleVi: 'Trưởng nhóm dự án' },
+  { tierNum: 5, minXp: 6000, requiredLevel: 'C1', titleVi: 'Giám đốc điều hành' },
+];
+
+export function getCareerRank(
+  xp: number,
+  unlockedLevels: LevelId[]
+): CareerRankInfo {
+  const safeLevels = unlockedLevels.length > 0 ? unlockedLevels : (['A1'] as LevelId[]);
 
   let idx = 0;
-  for (let i = 0; i < tiers.length; i++) {
-    if (xp >= tiers[i].min) idx = i;
+  for (let i = 1; i < CAREER_TIERS.length; i++) {
+    const tier = CAREER_TIERS[i];
+    if (xp >= tier.minXp && safeLevels.includes(tier.requiredLevel)) {
+      idx = i;
+    } else {
+      break;
+    }
   }
 
-  const curr = tiers[idx];
-  const next = tiers[idx + 1];
-  const nextThreshold = next ? next.min : curr.min + 500;
-  const span = nextThreshold - curr.min;
-  const pctToNext = next ? Math.min(100, Math.round(((xp - curr.min) / span) * 100)) : 100;
+  const curr = CAREER_TIERS[idx];
+  const next = CAREER_TIERS[idx + 1] ?? null;
+
+  if (!next) {
+    return {
+      titleVi: curr.titleVi,
+      tierNum: curr.tierNum,
+      requiredLevel: curr.requiredLevel,
+      nextThreshold: curr.minXp,
+      pctToNext: 100,
+      nextRankTitleVi: null,
+      nextRequiredLevel: null,
+      waitingForLevelUnlock: false,
+      isMaxRank: true,
+    };
+  }
+
+  const hasEnoughXpForNext = xp >= next.minXp;
+  const hasLevelForNext = safeLevels.includes(next.requiredLevel);
+  const waitingForLevelUnlock = hasEnoughXpForNext && !hasLevelForNext;
+
+  const span = Math.max(1, next.minXp - curr.minXp);
+  const pctToNext = hasEnoughXpForNext
+    ? 100
+    : Math.max(0, Math.min(100, Math.round(((xp - curr.minXp) / span) * 100)));
 
   return {
     titleVi: curr.titleVi,
-    tierNum: idx + 1,
-    nextThreshold,
+    tierNum: curr.tierNum,
+    requiredLevel: curr.requiredLevel,
+    nextThreshold: next.minXp,
     pctToNext,
+    nextRankTitleVi: next.titleVi,
+    nextRequiredLevel: next.requiredLevel,
+    waitingForLevelUnlock,
+    isMaxRank: false,
   };
 }

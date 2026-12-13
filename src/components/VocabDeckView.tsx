@@ -15,6 +15,7 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { OXFORD_3000_VOCAB } from '../data/oxford3000';
 import { OFFICE_TOPIC_MAP } from '../data/oxford3000/categories';
@@ -104,7 +105,15 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
   const [mode, setMode] = useState<DeckMode>('flashcard');
   const [onlyUnmastered, setOnlyUnmastered] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(false);
+  const [autoAdvanceQuiz, setAutoAdvanceQuiz] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('officequest_auto_advance') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [voiceName, setVoiceName] = useState<TtsVoiceName>(() => audioEngine.getPreferredVoice());
+  const autoAdvanceTimerRef = useRef<number | null>(null);
 
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -292,59 +301,149 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
     setMode('recall_quiz');
   };
 
-  const handleSelectQuizOption = (optIdx: number) => {
-    if (quizSelected !== null) return;
-    const q = quizQuestions[quizIndex];
-    if (!q) return;
-    setQuizSelected(optIdx);
-    const correct = optIdx === q.correctIndex;
-    if (correct) {
-      audioEngine.playCorrect(1);
-    } else {
-      audioEngine.playWrong();
+  const clearQuizAutoAdvance = useCallback(() => {
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
     }
-    setQuizOutcomes((prev) => [...prev, { wordId: q.item.id, correct }]);
+  }, []);
+
+  useEffect(() => clearQuizAutoAdvance, [clearQuizAutoAdvance]);
+
+  const handleToggleAutoAdvanceQuiz = () => {
+    audioEngine.playTap();
+    setAutoAdvanceQuiz((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('officequest_auto_advance', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   };
 
-  const handleNextQuizQuestion = () => {
-    audioEngine.playTap();
-    if (quizIndex + 1 >= quizQuestions.length) {
-      const correctCount = quizOutcomes.filter((o) => o.correct).length;
-      const xpEarned = correctCount * 10 + (correctCount === quizQuestions.length ? 20 : 0);
-      setQuizFinished(true);
-      audioEngine.playVictory(correctCount >= Math.ceil(quizQuestions.length * 0.6));
-      if (onCompleteRecallQuiz) {
-        onCompleteRecallQuiz(quizOutcomes, xpEarned);
+  const handleNextQuizQuestion = useCallback(
+    (overrideOutcomes?: { wordId: string; correct: boolean }[]) => {
+      clearQuizAutoAdvance();
+      audioEngine.playTap();
+      const effectiveOutcomes = overrideOutcomes ?? quizOutcomes;
+      if (quizIndex + 1 >= quizQuestions.length) {
+        const correctCount = effectiveOutcomes.filter((o) => o.correct).length;
+        const xpEarned = correctCount * 10 + (correctCount === quizQuestions.length ? 20 : 0);
+        setQuizFinished(true);
+        audioEngine.playVictory(correctCount >= Math.ceil(quizQuestions.length * 0.6));
+        if (onCompleteRecallQuiz) {
+          onCompleteRecallQuiz(effectiveOutcomes, xpEarned);
+        }
+      } else {
+        setQuizIndex((i) => i + 1);
+        setQuizSelected(null);
       }
-    } else {
-      setQuizIndex((i) => i + 1);
-      setQuizSelected(null);
-    }
-  };
+    },
+    [clearQuizAutoAdvance, quizOutcomes, quizIndex, quizQuestions.length, onCompleteRecallQuiz]
+  );
+
+  const handleSelectQuizOption = useCallback(
+    (optIdx: number) => {
+      if (quizSelected !== null) return;
+      const q = quizQuestions[quizIndex];
+      if (!q) return;
+      setQuizSelected(optIdx);
+      const correct = optIdx === q.correctIndex;
+      if (correct) {
+        audioEngine.playMcqCorrectSparkle(1);
+      } else {
+        audioEngine.playWrong();
+      }
+      const nextOutcomes = [...quizOutcomes, { wordId: q.item.id, correct }];
+      setQuizOutcomes(nextOutcomes);
+      if (correct && autoAdvanceQuiz) {
+        clearQuizAutoAdvance();
+        autoAdvanceTimerRef.current = window.setTimeout(() => {
+          handleNextQuizQuestion(nextOutcomes);
+        }, 850);
+      }
+    },
+    [
+      quizSelected,
+      quizQuestions,
+      quizIndex,
+      quizOutcomes,
+      autoAdvanceQuiz,
+      clearQuizAutoAdvance,
+      handleNextQuizQuestion,
+    ]
+  );
 
   useEffect(() => {
-    if (mode !== 'flashcard' || !current) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === ' ') {
-        e.preventDefault();
-        handleSpeak(flipped ? current.exampleEn : current.word, 1.0);
-      } else if (e.key === 'f' || e.key === 'F' || e.key === 'Enter') {
-        e.preventDefault();
-        audioEngine.playFlip();
-        setFlipped((f) => !f);
-      } else if (e.key === 'ArrowRight') {
-        setFlipped(false);
-        setIndex((i) => Math.min(activeDeck.length - 1, i + 1));
-      } else if (e.key === 'ArrowLeft') {
-        setFlipped(false);
-        setIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === 'Escape') {
-        onBack();
-      }
+    const isTypingInField = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [mode, current, flipped, activeDeck.length, onBack, handleSpeak]);
+
+    if (mode === 'flashcard' && current) {
+      const onKey = (e: KeyboardEvent) => {
+        if (isTypingInField(e.target)) return;
+        if (e.key === ' ') {
+          e.preventDefault();
+          handleSpeak(flipped ? current.exampleEn : current.word, 1.0);
+        } else if (e.key === 'f' || e.key === 'F' || e.key === 'Enter') {
+          e.preventDefault();
+          audioEngine.playFlip();
+          setFlipped((f) => !f);
+        } else if (e.key === 'ArrowRight') {
+          setFlipped(false);
+          setIndex((i) => Math.min(activeDeck.length - 1, i + 1));
+        } else if (e.key === 'ArrowLeft') {
+          setFlipped(false);
+          setIndex((i) => Math.max(0, i - 1));
+        } else if (e.key === 'Escape') {
+          onBack();
+        }
+      };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    }
+
+    if (mode === 'recall_quiz' && !quizFinished && quizQuestions[quizIndex]) {
+      const q = quizQuestions[quizIndex];
+      const onQuizKey = (e: KeyboardEvent) => {
+        if (isTypingInField(e.target)) return;
+        if (e.key === ' ') {
+          e.preventDefault();
+          handleSpeak(q.item.word, 1.0);
+          return;
+        }
+        if (quizSelected === null) {
+          const digit = Number(e.key);
+          if (digit >= 1 && digit <= q.options.length) {
+            e.preventDefault();
+            handleSelectQuizOption(digit - 1);
+          }
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          handleNextQuizQuestion();
+        }
+      };
+      window.addEventListener('keydown', onQuizKey);
+      return () => window.removeEventListener('keydown', onQuizKey);
+    }
+  }, [
+    mode,
+    current,
+    flipped,
+    activeDeck.length,
+    onBack,
+    handleSpeak,
+    quizFinished,
+    quizQuestions,
+    quizIndex,
+    quizSelected,
+    handleSelectQuizOption,
+    handleNextQuizQuestion,
+  ]);
 
   const showMobileDock = mode === 'flashcard' && Boolean(current);
 
@@ -528,15 +627,30 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
 
                   return (
                     <div className="space-y-4">
-                      <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#EBE7F9]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#EBE7F9]">
                         <span>
                           {q.kind === 'en_to_vi'
-                            ? 'Chọn nghĩa tiếng Việt đúng nhất'
-                            : 'Chọn từ tiếng Anh tương ứng'}
+                            ? 'Chọn nghĩa tiếng Việt đúng nhất (phím 1–4)'
+                            : 'Chọn từ tiếng Anh tương ứng (phím 1–4)'}
                         </span>
-                        <span className="font-mono-num text-[#FFCA58]">
-                          {quizIndex + 1}/{quizQuestions.length}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleToggleAutoAdvanceQuiz}
+                            title="Tự động chuyển sang câu tiếp khi trả lời đúng"
+                            className={`min-h-[30px] px-2.5 rounded-lg border-2 border-[#181424] text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                              autoAdvanceQuiz
+                                ? 'bg-[#45D68E] text-[#112A1E]'
+                                : 'bg-[#221E43] text-[#D6D0F0] hover:text-white'
+                            }`}
+                          >
+                            <Zap className="w-3 h-3 shrink-0" />
+                            <span>Qua nhanh: {autoAdvanceQuiz ? 'Bật' : 'Tắt'}</span>
+                          </button>
+                          <span className="font-mono-num text-[#FFCA58]">
+                            {quizIndex + 1}/{quizQuestions.length}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="rounded-2xl journal-inner-card p-4 sm:p-5 flex items-center justify-between gap-3">
@@ -584,16 +698,19 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
                               type="button"
                               disabled={answered}
                               onClick={() => handleSelectQuizOption(oIdx)}
-                              className={`min-h-[52px] px-4 py-3 rounded-xl border-[2.5px] border-[#181424] dark:border-[#4E517A] shadow-[0_3px_0_#181424] dark:shadow-[0_3px_0_#0D0C18] text-left text-sm font-bold transition-colors cursor-pointer disabled:cursor-default ${cls}`}
+                              className={`min-h-[52px] px-3.5 py-2.5 rounded-xl border-[2.5px] border-[#181424] dark:border-[#4E517A] shadow-[0_3px_0_#181424] dark:shadow-[0_3px_0_#0D0C18] text-left text-sm font-bold flex items-center gap-2.5 transition-colors cursor-pointer disabled:cursor-default ${cls}`}
                             >
-                              {opt}
+                              <span className="w-6 h-6 rounded-md bg-[#EAE5F5] dark:bg-[#191A2E] text-[#181424] dark:text-[#FFCA58] border-2 border-[#181424] font-mono-num text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                                {String.fromCharCode(65 + oIdx)}
+                              </span>
+                              <span className="flex-1 leading-snug">{opt}</span>
                             </button>
                           );
                         })}
                       </div>
 
                       {answered && (
-                        <div className="rounded-xl journal-soft-panel p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="sticky bottom-3 z-20 rounded-2xl journal-soft-panel border-[2.5px] border-[#181424] shadow-[0_6px_20px_rgba(12,10,24,0.32)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="space-y-1 min-w-0">
                             <div
                               className={`text-xs font-bold ${
@@ -602,7 +719,11 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
                                   : 'text-[#9E1C36] dark:text-[#FF8FA3]'
                               }`}
                             >
-                              {isRight ? 'Chính xác!' : `Đáp án đúng: ${q.options[q.correctIndex]}`}
+                              {isRight
+                                ? autoAdvanceQuiz
+                                  ? 'Chính xác! Đang chuyển câu...'
+                                  : 'Chính xác!'
+                                : `Đáp án đúng: ${q.options[q.correctIndex]}`}
                             </div>
                             <div className="text-xs text-[#181424] dark:text-[#F2EFFA] font-medium">
                               &ldquo;{q.item.exampleEn}&rdquo; — {q.item.exampleVi}
@@ -610,8 +731,8 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
                           </div>
                           <button
                             type="button"
-                            onClick={handleNextQuizQuestion}
-                            className={`min-h-[40px] px-4 rounded-xl ${theme.btnPrimary} text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer`}
+                            onClick={() => handleNextQuizQuestion()}
+                            className={`w-full sm:w-auto min-h-[44px] px-5 rounded-xl ${theme.btnPrimary} text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer`}
                           >
                             <span>
                               {quizIndex + 1 >= quizQuestions.length ? 'Xem tổng kết' : 'Câu tiếp'}
@@ -739,12 +860,12 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
               )}
 
               {/* 3D Flip Journal Card with Touch Swipe Left/Right */}
-              <div className="relative perspective-1200">
+              <div className="relative">
                 <motion.div
                   key={current.id}
-                  initial={{ opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.18 }}
+                  initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 28 }}
                   className="relative"
                 >
                   <div
@@ -816,51 +937,74 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
                       </button>
                     </div>
 
-                    {/* Animated 3D Flip Stage (supports tap to flip & horizontal touch swipe next/prev) */}
-                    <div
-                      onClick={() => {
-                        audioEngine.playFlip();
-                        setFlipped((f) => !f);
-                      }}
-                      onTouchStart={(e) => {
-                        const t = e.changedTouches[0];
-                        touchStartRef.current = { x: t.clientX, y: t.clientY };
-                      }}
-                      onTouchEnd={(e) => {
-                        const start = touchStartRef.current;
-                        touchStartRef.current = null;
-                        if (!start) return;
-                        const t = e.changedTouches[0];
-                        const dx = t.clientX - start.x;
-                        const dy = t.clientY - start.y;
-                        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-                          if (dx < 0) {
-                            goNextCard();
-                          } else {
-                            goPrevCard();
-                          }
-                        }
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
+                    {/* Animated 3D Flip Stage (perspective directly on parent prevents 3D flattening) */}
+                    <div className="perspective-1400 my-4 sm:my-5">
+                      <motion.div
+                        onClick={() => {
                           audioEngine.playFlip();
                           setFlipped((f) => !f);
-                        }
-                      }}
-                      className="relative my-4 sm:my-5 grid min-h-[290px] sm:min-h-[330px] cursor-pointer select-none preserve-3d transition-transform duration-300 touch-pan-y"
-                      style={{
-                        transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
-                      }}
-                    >
-                      {/* FRONT FACE */}
-                      <div
-                        className={`backface-hidden col-start-1 row-start-1 relative w-full journal-inner-card rounded-2xl p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 items-center ${
-                          flipped ? 'pointer-events-none' : ''
-                        }`}
+                        }}
+                        onTouchStart={(e) => {
+                          const t = e.changedTouches[0];
+                          touchStartRef.current = { x: t.clientX, y: t.clientY };
+                        }}
+                        onTouchEnd={(e) => {
+                          const start = touchStartRef.current;
+                          touchStartRef.current = null;
+                          if (!start) return;
+                          const t = e.changedTouches[0];
+                          const dx = t.clientX - start.x;
+                          const dy = t.clientY - start.y;
+                          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                            if (dx < 0) {
+                              goNextCard();
+                            } else {
+                              goPrevCard();
+                            }
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={flipped}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            audioEngine.playFlip();
+                            setFlipped((f) => !f);
+                          }
+                        }}
+                        initial={false}
+                        animate={{
+                          rotateY: flipped ? 180 : 0,
+                          y: flipped ? -2 : 0,
+                        }}
+                        whileHover={{ y: -3 }}
+                        whileTap={{ scale: 0.988 }}
+                        transition={{
+                          rotateY: {
+                            type: 'spring',
+                            stiffness: 195,
+                            damping: 22,
+                            mass: 0.9,
+                          },
+                          y: { duration: 0.2 },
+                          scale: { duration: 0.12 },
+                        }}
+                        className="relative grid min-h-[290px] sm:min-h-[330px] cursor-pointer select-none flip-card-3d touch-pan-y"
                       >
+                        {/* FRONT FACE */}
+                        <div
+                          className={`flip-face-front col-start-1 row-start-1 relative overflow-hidden w-full journal-inner-card rounded-2xl p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 items-center ${
+                            flipped ? 'pointer-events-none' : ''
+                          }`}
+                        >
+                          {!flipped && (
+                            <span
+                              key={`sheen-front-${current.id}-${flipped ? '1' : '0'}`}
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/40 dark:via-white/10 to-transparent animate-flip-sheen"
+                            />
+                          )}
                         <span
                           aria-hidden="true"
                           className="hidden sm:inline-flex items-center gap-1 absolute top-3 right-3 text-[11px] font-bold text-[#554F73] dark:text-[#ACA6CF] px-2 py-0.5 rounded-lg journal-soft-panel"
@@ -979,65 +1123,72 @@ export const VocabDeckView: React.FC<VocabDeckViewProps> = ({
                         </div>
                       </div>
 
-                      {/* BACK FACE */}
-                      <div
-                        className={`backface-hidden col-start-1 row-start-1 relative w-full h-full flex flex-col justify-between gap-4 journal-inner-card rounded-2xl p-4 sm:p-6 ${
-                          !flipped ? 'pointer-events-none' : ''
-                        }`}
-                        style={{ transform: 'rotateY(180deg)' }}
-                      >
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex-1 min-w-0">
-                              <StorybookDividerTitle title={current.word} variant="card" />
-                            </div>
+                        {/* BACK FACE */}
+                        <div
+                          className={`flip-face-back col-start-1 row-start-1 relative overflow-hidden w-full h-full flex flex-col justify-between gap-4 journal-inner-card rounded-2xl p-4 sm:p-6 ${
+                            !flipped ? 'pointer-events-none' : ''
+                          }`}
+                        >
+                          {flipped && (
                             <span
+                              key={`sheen-back-${current.id}-${flipped ? '1' : '0'}`}
                               aria-hidden="true"
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#554F73] dark:text-[#ACA6CF] px-2 py-0.5 rounded-lg journal-soft-panel shrink-0"
-                            >
-                              <RotateCw className="w-3 h-3" />
-                              <span>Mặt trước</span>
-                            </span>
-                          </div>
-
-                          <div className="text-center">
-                            {hasValidIpa && (
-                              <span className="font-mono-num text-xs text-[#554F73] dark:text-[#ACA6CF] font-semibold">
-                                {current.ipa}
-                              </span>
-                            )}
-                            <h3 className="font-cartoon text-2xl sm:text-3xl font-bold text-[#181424] dark:text-[#F2EFFA] mt-0.5">
-                              {current.meaningVi}
-                            </h3>
-                          </div>
-
-                          <div
-                            className="rounded-xl journal-soft-panel p-4 space-y-2"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <p className="text-base font-bold text-[#181424] dark:text-[#F2EFFA]">
-                                &ldquo;{current.exampleEn}&rdquo;
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => handleSpeak(current.exampleEn, 0.95)}
-                                aria-label="Nghe câu ví dụ"
-                                className={`h-9 w-9 rounded-xl ${theme.btnPrimary} flex items-center justify-center shrink-0 cursor-pointer`}
+                              className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 dark:via-white/12 to-transparent animate-flip-sheen"
+                            />
+                          )}
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex-1 min-w-0">
+                                <StorybookDividerTitle title={current.word} variant="card" />
+                              </div>
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#554F73] dark:text-[#ACA6CF] px-2 py-0.5 rounded-lg journal-soft-panel shrink-0"
                               >
-                                <Volume2 className="w-4 h-4" />
-                              </button>
+                                <RotateCw className="w-3 h-3" />
+                                <span>Mặt trước</span>
+                              </span>
                             </div>
-                            <p className="text-sm text-[#322C4A] dark:text-[#D6D0F0]">
-                              {current.exampleVi}
-                            </p>
-                          </div>
-                        </div>
 
-                        <p className="text-xs sm:text-sm text-[#181424] dark:text-[#F2EFFA] pt-3 border-t-2 border-[#181424]/15 dark:border-[#4E517A]">
-                          <strong className={theme.accentText}>Mẹo sử dụng:</strong> {current.tipVi}
-                        </p>
-                      </div>
+                            <div className="text-center">
+                              {hasValidIpa && (
+                                <span className="font-mono-num text-xs text-[#554F73] dark:text-[#ACA6CF] font-semibold">
+                                  {current.ipa}
+                                </span>
+                              )}
+                              <h3 className="font-cartoon text-2xl sm:text-3xl font-bold text-[#181424] dark:text-[#F2EFFA] mt-0.5">
+                                {current.meaningVi}
+                              </h3>
+                            </div>
+
+                            <div
+                              className="rounded-xl journal-soft-panel p-4 space-y-2"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <p className="text-base font-bold text-[#181424] dark:text-[#F2EFFA]">
+                                  &ldquo;{current.exampleEn}&rdquo;
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSpeak(current.exampleEn, 0.95)}
+                                  aria-label="Nghe câu ví dụ"
+                                  className={`h-9 w-9 rounded-xl ${theme.btnPrimary} flex items-center justify-center shrink-0 cursor-pointer`}
+                                >
+                                  <Volume2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                              <p className="text-sm text-[#322C4A] dark:text-[#D6D0F0]">
+                                {current.exampleVi}
+                              </p>
+                            </div>
+                          </div>
+
+                          <p className="text-xs sm:text-sm text-[#181424] dark:text-[#F2EFFA] pt-3 border-t-2 border-[#181424]/15 dark:border-[#4E517A]">
+                            <strong className={theme.accentText}>Mẹo sử dụng:</strong> {current.tipVi}
+                          </p>
+                        </div>
+                      </motion.div>
                     </div>
 
                     {/* Self-Assessment SRS Recall Rating Bar */}

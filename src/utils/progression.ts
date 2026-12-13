@@ -1,4 +1,5 @@
 import { PERIODIC_TESTS, TOPICS } from '../data/curriculum';
+import { GRAMMAR_LESSONS } from '../data/grammarLessons';
 import { OXFORD_3000_VOCAB } from '../data/oxford3000/index';
 import { SHADOWING_DRILLS } from '../data/shadowingScripts';
 import {
@@ -11,6 +12,8 @@ import {
 export const LEVEL_SEQUENCE: LevelId[] = ['A1', 'A2', 'B1', 'B2', 'C1'];
 
 export const SKILL_PASS_PERCENT = 75;
+export const STAGE_TOPICS_REQUIRED = 6;
+export const STAGE_GRAMMAR_REQUIRED = 3;
 export const STAGE_SHADOWING_REQUIRED = 3;
 export const STAGE_VOCAB_REQUIRED = 30;
 export const EXAM_MIN_SKILL_PERCENT = 50;
@@ -59,10 +62,16 @@ export interface LevelStageReadiness {
   isLevelUnlocked: boolean;
   topics: TopicReadiness[];
   completedTopicsCount: number;
+  requiredTopicsCount: number;
   totalTopicsCount: number;
   completedSkillsCount: number;
   totalSkillsCount: number;
+  topicsMilestoneMet: boolean;
   allTopicsCompleted: boolean;
+  grammarCompletedCount: number;
+  grammarRequiredCount: number;
+  grammarTotalCount: number;
+  allGrammarCompleted: boolean;
   shadowingCompletedCount: number;
   shadowingRequiredCount: number;
   allShadowingCompleted: boolean;
@@ -102,6 +111,7 @@ export function getLevelStageReadiness(
 
   const completedTopicsCount = topics.filter((t) => t.isCompleted).length;
   const totalTopicsCount = topics.length;
+  const requiredTopicsCount = Math.min(STAGE_TOPICS_REQUIRED, totalTopicsCount);
   const completedSkillsCount = topics.reduce(
     (sum, t) => sum + t.completedSkills.length,
     0
@@ -110,8 +120,17 @@ export function getLevelStageReadiness(
     (sum, t) => sum + t.requiredSkills.length,
     0
   );
+  const topicsMilestoneMet =
+    totalTopicsCount > 0 && completedTopicsCount >= requiredTopicsCount;
   const allTopicsCompleted =
     totalTopicsCount > 0 && completedTopicsCount === totalTopicsCount;
+
+  const grammarSet = new Set(progress.completedGrammarIds ?? []);
+  const levelGrammar = GRAMMAR_LESSONS.filter((g) => g.levelId === levelId);
+  const grammarCompletedCount = levelGrammar.filter((g) => grammarSet.has(g.id)).length;
+  const grammarTotalCount = levelGrammar.length;
+  const grammarRequiredCount = Math.min(STAGE_GRAMMAR_REQUIRED, grammarTotalCount);
+  const allGrammarCompleted = grammarCompletedCount >= grammarRequiredCount;
 
   const shadowedSet = new Set(progress.shadowedPhraseIds ?? []);
   const levelDrills = SHADOWING_DRILLS.filter((d) => d.levelId === levelId);
@@ -133,7 +152,7 @@ export function getLevelStageReadiness(
   levelVocabIds.forEach((id) => {
     if (masteredSet.has(id)) levelVocabMasteredCount += 1;
   });
-  const levelVocabRequiredCount = STAGE_VOCAB_REQUIRED;
+  const levelVocabRequiredCount = Math.min(STAGE_VOCAB_REQUIRED, levelVocabIds.size);
   const allVocabMastered = levelVocabMasteredCount >= levelVocabRequiredCount;
 
   const levelTest = PERIODIC_TESTS.find((t) => t.levelId === levelId);
@@ -151,10 +170,16 @@ export function getLevelStageReadiness(
     isLevelUnlocked,
     topics,
     completedTopicsCount,
+    requiredTopicsCount,
     totalTopicsCount,
     completedSkillsCount,
     totalSkillsCount,
+    topicsMilestoneMet,
     allTopicsCompleted,
+    grammarCompletedCount,
+    grammarRequiredCount,
+    grammarTotalCount,
+    allGrammarCompleted,
     shadowingCompletedCount,
     shadowingRequiredCount,
     allShadowingCompleted,
@@ -164,7 +189,8 @@ export function getLevelStageReadiness(
     hasPassedTest,
     canTakePeriodicTest:
       isLevelUnlocked &&
-      allTopicsCompleted &&
+      topicsMilestoneMet &&
+      allGrammarCompleted &&
       allShadowingCompleted &&
       allVocabMastered,
     nextRecommendedTopic: firstPendingTopic?.topic ?? null,
@@ -174,12 +200,15 @@ export function getLevelStageReadiness(
 
 /**
  * Ensures unlockedLevels strictly follow sequential A1 -> A2 -> B1 -> B2 -> C1 progression:
- * A1 is always unlocked. Level[i+1] is unlocked only if Level[i] is unlocked and its Periodic Test was passed.
+ * A1 is always unlocked. Level[i+1] is unlocked if Level[i] Periodic Test was passed,
+ * or if the learner placed at or above Level[i+1] in the Placement Check.
  */
 export function normalizeSequentialUnlockedLevels(
-  testHistory: PlayerProgress['testHistory']
+  testHistory: PlayerProgress['testHistory'],
+  placementLevel?: LevelId
 ): LevelId[] {
   const unlocked: LevelId[] = ['A1'];
+  const placementIdx = placementLevel ? LEVEL_SEQUENCE.indexOf(placementLevel) : 0;
 
   for (let i = 0; i < LEVEL_SEQUENCE.length - 1; i++) {
     const currLevel = LEVEL_SEQUENCE[i];
@@ -192,7 +221,7 @@ export function normalizeSequentialUnlockedLevels(
           (levelTest ? attempt.testId === levelTest.id : false))
     );
 
-    if (passedCurrent) {
+    if (passedCurrent || i + 1 <= placementIdx) {
       unlocked.push(nextLevel);
     } else {
       break;

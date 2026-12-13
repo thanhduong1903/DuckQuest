@@ -49,8 +49,8 @@ export const StorybookDividerTitle: React.FC<{
   const isBoard = variant === 'board';
 
   return (
-    <div className={`flex items-center justify-center gap-1.5 sm:gap-3 min-w-0 max-w-full select-none ${className}`}>
-      <svg aria-hidden="true" viewBox="0 0 48 20" className="w-5 sm:w-9 h-4 shrink-0">
+    <div className={`flex items-center justify-center gap-1.5 sm:gap-2.5 min-w-0 max-w-full select-none ${className}`}>
+      <svg aria-hidden="true" viewBox="0 0 48 20" className="w-4 sm:w-8 h-3.5 sm:h-4 shrink-0">
         <line
           x1="4"
           y1="10"
@@ -71,7 +71,7 @@ export const StorybookDividerTitle: React.FC<{
       </svg>
 
       <h2
-        className={`font-cartoon text-sm sm:text-base md:text-lg font-bold tracking-wide uppercase text-center leading-snug break-words min-w-0 ${
+        className={`font-cartoon text-xs sm:text-base md:text-lg font-bold tracking-wide uppercase text-center leading-snug break-words min-w-0 ${
           isBoard
             ? 'text-white text-cartoon-crisp'
             : 'text-[#181424] dark:text-[#F2EFFA]'
@@ -80,7 +80,7 @@ export const StorybookDividerTitle: React.FC<{
         {title}
       </h2>
 
-      <svg aria-hidden="true" viewBox="0 0 48 20" className="w-5 sm:w-9 h-4 shrink-0 -scale-x-100">
+      <svg aria-hidden="true" viewBox="0 0 48 20" className="w-4 sm:w-8 h-3.5 sm:h-4 shrink-0 -scale-x-100">
         <line
           x1="4"
           y1="10"
@@ -191,7 +191,7 @@ export interface JournalTabItem {
  * Chunky cartoon top folder tabs attached cleanly along the top edge of the Royal Indigo board.
  */
 export const JournalFileTabs: React.FC<{ tabs: JournalTabItem[] }> = ({ tabs }) => (
-  <div className="flex items-end gap-1.5 sm:gap-2 px-2 sm:px-7 overflow-x-auto no-scrollbar">
+  <div className="flex items-end gap-1 sm:gap-2 px-2 sm:px-7 overflow-x-auto no-scrollbar snap-x">
     {tabs.map((tab) => (
       <button
         key={tab.id}
@@ -200,9 +200,9 @@ export const JournalFileTabs: React.FC<{ tabs: JournalTabItem[] }> = ({ tabs }) 
           audioEngine.playTap();
           tab.onClick();
         }}
-        className={`relative px-3 sm:px-5 py-2 min-h-[42px] rounded-t-2xl border-[3px] border-b-0 border-[#181424] dark:border-[#4E517A] font-cartoon text-[11px] sm:text-sm font-bold tracking-wide whitespace-nowrap shrink-0 cursor-pointer transition-transform duration-150 ${
+        className={`relative snap-start px-3 sm:px-5 py-1.5 sm:py-2 min-h-[38px] sm:min-h-[42px] rounded-t-xl sm:rounded-t-2xl border-[2.5px] sm:border-[3px] border-b-0 border-[#181424] dark:border-[#4E517A] font-cartoon text-[11px] sm:text-sm font-bold tracking-wide whitespace-nowrap shrink-0 cursor-pointer transition-transform duration-150 ${
           tab.active
-            ? `${tab.colorClass} translate-y-[3px] z-20 pb-2.5`
+            ? `${tab.colorClass} translate-y-[2.5px] sm:translate-y-[3px] z-20 pb-2 sm:pb-2.5`
             : 'bg-[#F6F1E5] hover:bg-white text-[#181424] dark:bg-[#292B48] dark:hover:bg-[#323557] dark:text-[#D6D0F0] z-10 opacity-90 hover:opacity-100'
         }`}
       >

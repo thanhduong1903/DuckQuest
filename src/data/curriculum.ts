@@ -3,10 +3,7 @@ import { CORE_TOPIC_BOOSTS } from './curriculumSkillBoost';
 import { EXPANSION_TOPICS_A1_B1 } from './curriculumTopicsA1B1';
 import { EXPANSION_TOPICS_B2_C1 } from './curriculumTopicsB2C1';
 import { PERIODIC_TEST_EXTRA_QUESTIONS } from './curriculumPeriodicBoost';
-import {
-  attachOxfordVocabToFlagshipTopic,
-  OXFORD_SITUATIONAL_TOPICS,
-} from './oxfordCurriculumBuilder';
+import { buildFullCurriculumTopics } from './oxfordCurriculumBuilder';
 
 export const SKILL_PASS_THRESHOLD = 75;
 export const EXAM_MIN_SKILL_PERCENT = 50;
@@ -48,7 +45,7 @@ export const LEVELS: LevelMeta[] = [
     order: 1,
     nameEn: 'Starter',
     nameVi: 'Nền tảng Văn phòng',
-    rankVi: 'Nhân viên mới',
+    rankVi: 'Thực tập sinh',
     descriptionVi: 'Chào hỏi đồng nghiệp, giới thiệu vai trò, hỏi lịch và xin phép cơ bản.',
     accentHex: '#059669',
   },
@@ -57,7 +54,7 @@ export const LEVELS: LevelMeta[] = [
     order: 2,
     nameEn: 'Junior',
     nameVi: 'Giao tiếp Hàng ngày',
-    rankVi: 'Chuyên viên tập sự',
+    rankVi: 'Nhân viên chính thức',
     descriptionVi: 'Viết email ngắn, xác nhận lịch hẹn, trao đổi công việc qua chat.',
     accentHex: '#0284C7',
   },
@@ -66,7 +63,7 @@ export const LEVELS: LevelMeta[] = [
     order: 3,
     nameEn: 'Specialist',
     nameVi: 'Họp & Báo cáo',
-    rankVi: 'Chuyên viên chính',
+    rankVi: 'Chuyên viên cao cấp',
     descriptionVi: 'Cập nhật tiến độ dự án, nêu vướng mắc và điều phối trong cuộc họp.',
     accentHex: '#D97706',
   },
@@ -75,7 +72,7 @@ export const LEVELS: LevelMeta[] = [
     order: 4,
     nameEn: 'Manager',
     nameVi: 'Thuyết trình & Đàm phán',
-    rankVi: 'Quản lý cấp trung',
+    rankVi: 'Trưởng nhóm dự án',
     descriptionVi: 'Bảo vệ quan điểm, thương lượng điều khoản và xử lý phản hồi khách hàng.',
     accentHex: '#EA580C',
   },
@@ -98,7 +95,7 @@ const BASE_TOPICS: TopicModule[] = [
     titleEn: 'Office Greetings & Small Talk',
     subtitleVi: 'Tự tin bắt chuyện ngày đầu đi làm, giới thiệu phòng ban và giờ nghỉ cà phê.',
     roleTitleVi: 'Ngày đầu nhận việc',
-    imageUrl: '/src/assets/images/lobby_card_campaign_1796618871184.jpg',
+    imageUrl: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
     vocab: [
       {
         id: 'v_colleague',
@@ -110,7 +107,7 @@ const BASE_TOPICS: TopicModule[] = [
         exampleVi: 'Cô ấy là đồng nghiệp của tôi ở phòng marketing.',
         tipVi: 'Trang trọng hơn "coworker" một chút, dùng phổ biến trong email và giới thiệu.',
         visualKey: 'handshake',
-        imageUrl: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
+        imageUrl: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
       },
       {
         id: 'v_department',
@@ -144,7 +141,7 @@ const BASE_TOPICS: TopicModule[] = [
         exampleVi: 'Mình vừa uống cà phê vừa trò chuyện cập nhật sau buổi họp nhanh nhé.',
         tipVi: 'Rất tự nhiên khi rủ đồng nghiệp trao đổi thân mật ở văn phòng.',
         visualKey: 'coffee',
-        imageUrl: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
+        imageUrl: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
       },
       {
         id: 'v_extension',
@@ -165,7 +162,7 @@ const BASE_TOPICS: TopicModule[] = [
           skill: 'vocabulary',
           kind: 'mcq',
           promptVi: 'Quan sát hình minh họa và chọn từ phù hợp để nói về "Đồng nghiệp cùng công ty":',
-          imageUrl: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
+          imageUrl: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
           visualKey: 'handshake',
           visualWord: 'Colleague',
           questionEn: '“Minh works on the same team as me. He is my ______.”',
@@ -190,7 +187,7 @@ const BASE_TOPICS: TopicModule[] = [
           skill: 'vocabulary',
           kind: 'mcq',
           promptVi: 'Quan sát hình minh họa: Cụm từ “Let’s catch up over coffee” mang nghĩa gì tại văn phòng?',
-          imageUrl: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
+          imageUrl: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
           visualKey: 'coffee',
           visualWord: 'Catch up',
           questionEn: 'What does “catch up” mean here?',
@@ -364,7 +361,7 @@ const BASE_TOPICS: TopicModule[] = [
     titleEn: 'Daily Schedules & Requests',
     subtitleVi: 'Hỏi giờ họp, báo đi muộn hoặc xin nghỉ phép lịch sự với quản lý.',
     roleTitleVi: 'Quản lý thời gian',
-    imageUrl: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
+    imageUrl: '/src/assets/images/otter_study_library_1797083417738.jpg',
     vocab: [
       {
         id: 'v_schedule',
@@ -376,7 +373,7 @@ const BASE_TOPICS: TopicModule[] = [
         exampleVi: 'Để tôi kiểm tra lịch làm việc chiều mai nhé.',
         tipVi: 'Anh-Mỹ đọc là /ˈskedʒ.uːl/, Anh-Anh đọc là /ˈʃed.juːl/.',
         visualKey: 'calendar',
-        imageUrl: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
+        imageUrl: '/src/assets/images/otter_study_library_1797083417738.jpg',
       },
       {
         id: 'v_annual_leave',
@@ -419,7 +416,7 @@ const BASE_TOPICS: TopicModule[] = [
           skill: 'vocabulary',
           kind: 'mcq',
           promptVi: 'Khi muốn dời cuộc họp sang ngày mai như hình minh họa, bạn dùng động từ nào?',
-          imageUrl: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
+          imageUrl: '/src/assets/images/otter_study_library_1797083417738.jpg',
           visualKey: 'calendar',
           visualWord: 'Reschedule',
           questionEn: '“Something urgent came up. Can we ______ the meeting?”',
@@ -535,7 +532,7 @@ const BASE_TOPICS: TopicModule[] = [
     titleEn: 'Workplace Emails & Chat',
     subtitleVi: 'Viết email đính kèm tài liệu, nhắc khéo đồng nghiệp và xác nhận yêu cầu.',
     roleTitleVi: 'Chuyên viên giao tiếp',
-    imageUrl: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
+    imageUrl: '/src/assets/images/otter_study_library_1797083417738.jpg',
     vocab: [
       {
         id: 'v_attach',
@@ -580,7 +577,7 @@ const BASE_TOPICS: TopicModule[] = [
         exampleVi: 'Chúng ta cần hoàn thành đúng hạn trước 5 giờ chiều thứ Sáu.',
         tipVi: 'Động từ đi kèm: “meet a deadline” (đúng hạn), “miss a deadline” (trễ hạn).',
         visualKey: 'clock',
-        imageUrl: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
+        imageUrl: '/src/assets/images/otter_study_library_1797083417738.jpg',
       },
       {
         id: 'v_asap',
@@ -732,7 +729,7 @@ const BASE_TOPICS: TopicModule[] = [
     titleEn: 'Meetings & Status Updates',
     subtitleVi: 'Trình bày tiến độ, báo cáo vướng mắc (bottleneck) và điều phối nội dung họp.',
     roleTitleVi: 'Điều phối dự án',
-    imageUrl: '/src/assets/images/duck_lesson_meeting_call_1796958898527.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     vocab: [
       {
         id: 'v_agenda',
@@ -907,7 +904,7 @@ const BASE_TOPICS: TopicModule[] = [
     titleEn: 'Presentations & Negotiations',
     subtitleVi: 'Đưa ra đề xuất giá trị, nhượng bộ khéo léo và chốt thỏa thuận hai bên cùng có lợi.',
     roleTitleVi: 'Quản lý đối tác',
-    imageUrl: '/src/assets/images/duck_lesson_negotiation_deal_1796958902371.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     vocab: [
       {
         id: 'v_compromise',
@@ -1082,7 +1079,7 @@ const BASE_TOPICS: TopicModule[] = [
     titleEn: 'Executive Strategy & Crisis',
     subtitleVi: 'Điều hành thay đổi, xử lý sự cố truyền thông và định hướng chiến lược cấp cao.',
     roleTitleVi: 'Lãnh đạo cấp cao',
-    imageUrl: '/src/assets/images/lobby_card_challenge_1796618871468.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     vocab: [
       {
         id: 'v_mitigate',
@@ -1883,14 +1880,11 @@ function enrichTopicModule(topic: TopicModule): TopicModule {
   };
 }
 
-export const TOPICS: TopicModule[] = [
-  ...[
-    ...BASE_TOPICS.map(enrichTopicModule),
-    ...EXPANSION_TOPICS_A1_B1,
-    ...EXPANSION_TOPICS_B2_C1,
-  ].map(attachOxfordVocabToFlagshipTopic),
-  ...OXFORD_SITUATIONAL_TOPICS,
-].sort((a, b) => LEVEL_SORT_ORDER[a.levelId] - LEVEL_SORT_ORDER[b.levelId]);
+export const TOPICS: TopicModule[] = buildFullCurriculumTopics([
+  ...BASE_TOPICS.map(enrichTopicModule),
+  ...EXPANSION_TOPICS_A1_B1,
+  ...EXPANSION_TOPICS_B2_C1,
+]).sort((a, b) => LEVEL_SORT_ORDER[a.levelId] - LEVEL_SORT_ORDER[b.levelId]);
 
 const TEST_SUBTITLE_MAP: Record<LevelId, string> = {
   A1: 'Bài thi tổng hợp 4 kỹ năng Nghe – Nói – Đọc – Viết cho giao tiếp & vận hành văn phòng nền tảng (Đạt >= 75% và >= 50%/kỹ năng để mở khóa A2).',

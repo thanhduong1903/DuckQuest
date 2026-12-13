@@ -7,6 +7,10 @@ export type GameScreen =
   | 'VOCAB_ARENA'
   | 'OXFORD_LIBRARY'
   | 'SHADOWING_STUDIO'
+  | 'GRAMMAR_STUDIO'
+  | 'SMART_REVIEW'
+  | 'SKILLS_STUDIO'
+  | 'PLACEMENT_CHECK'
   | 'DUCK_SHOP'
   | 'PLAYING'
   | 'ROUND_SUMMARY';
@@ -190,6 +194,13 @@ export interface DailyMissionState {
   missions: DailyMission[];
 }
 
+export interface DailyAntiFarmState {
+  dateIso: string;
+  creditedVocabMasterIds: string[];
+  creditedSrsWordIds: string[];
+  reviewSkillCounts: Record<string, number>;
+}
+
 export interface VocabSrsEntry {
   box: number; // 1 (new/weak) .. 4 (mastered)
   mistakes: number;
@@ -209,13 +220,29 @@ export type DuckShopCategory = 'booster' | 'accessory' | 'title' | 'frame';
 
 export type CosmeticSlot = 'hat' | 'neck' | 'title' | 'frame';
 
+export type ShopItemRarity = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';
+
+export interface ShopUnlockRequirement {
+  minCareerRank?: number;
+  requiredLevel?: LevelId;
+  minSkillsCompleted?: number;
+  minMasteredWords?: number;
+  minShadowingCount?: number;
+  minGrammarCount?: number;
+  minPassedTests?: number;
+  minStreakDays?: number;
+  labelVi: string;
+}
+
 export interface DuckShopItem {
   id: string;
   category: DuckShopCategory;
+  rarity: ShopItemRarity;
   nameVi: string;
   taglineVi: string;
   descriptionVi: string;
   price: number;
+  unlockReq?: ShopUnlockRequirement;
   consumable?: boolean;
   maxStack?: number;
   slot?: CosmeticSlot;
@@ -238,6 +265,51 @@ export interface ActiveBoosts {
   missionBonusClaims: number;
 }
 
+export interface MistakeRecord {
+  id: string;
+  skill: SkillType;
+  levelId: LevelId;
+  topicId?: string;
+  titleVi: string;
+  promptVi: string;
+  questionEn?: string;
+  answerText: string;
+  explanationVi: string;
+  wrongCount: number;
+  masteredStreak: number; // 0: mới sai, 1: nhớ 1 lần, >=2: đã khắc phục
+  lastWrongIso: string;
+  nextReviewIso: string;
+}
+
+export type StudyNoteCategory = 'vocab' | 'grammar' | 'phrase' | 'tip' | 'other';
+
+export interface StudyNote {
+  id: string;
+  title: string;
+  content: string;
+  category: StudyNoteCategory;
+  levelId?: LevelId;
+  sourceContext?: string;
+  pinned?: boolean;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export type OtterCharacterId =
+  | 'river_classic'
+  | 'golden_honey'
+  | 'mist_silver'
+  | 'espresso_scholar';
+
+export interface UserProfileRecord {
+  uid: string;
+  displayName: string;
+  learnerName: string;
+  otterCharacterId: OtterCharacterId | '';
+  onboardingCompleted: boolean;
+  photoUrl: string;
+}
+
 export interface PlayerProgress {
   xp: number;
   duckCoins?: number;
@@ -251,14 +323,23 @@ export interface PlayerProgress {
   lastPlayedDate: string; // YYYY-MM-DD of last completed lesson, '' if none
   lastDailyResetDate?: string; // YYYY-MM-DD of last daily XP reset
   completedDates?: string[]; // YYYY-MM-DD dates with >= 1 completed lesson
+  studySecondsByDate?: Record<string, number>; // YYYY-MM-DD -> cumulative seconds studied
   dailyXp: number;
   dailyGoalXp: number;
   dailyMissions?: DailyMissionState;
+  dailyAntiFarm?: DailyAntiFarmState;
   unlockedLevels: LevelId[];
   freeExploreUnlocked: boolean;
   moduleProgress: Record<string, ModuleProgress>;
   masteredWordIds: string[];
   shadowedPhraseIds?: string[];
+  completedGrammarIds?: string[];
+  completedSkillStudioIds?: string[];
+  mistakeNotebook?: MistakeRecord[];
+  studyNotes?: StudyNote[];
+  placementLevel?: LevelId;
+  placementScorePercent?: number;
+  placementCompletedIso?: string;
   customVocabDecks?: CustomVocabDeck[];
   vocabSrs?: Record<string, VocabSrsEntry>;
   vocabGameBestScores?: Partial<Record<VocabMiniGameId, number>>;
@@ -280,6 +361,7 @@ export interface ActiveSessionConfig {
   timeLimitSec?: number;
   passingScore?: number;
   isMistakeReview?: boolean;
+  isQuickSprint?: boolean;
   startingHearts?: number;
 }
 
@@ -297,6 +379,52 @@ export interface SessionResult {
   failedSkillFloor?: boolean;
   weakExamSkills?: SkillType[];
   newlyUnlockedLevel?: LevelId | null;
+  levelLessonsMastered?: boolean;
   skillBreakdown: Record<SkillType, { correct: number; total: number }>;
   missedQuestions?: QuestionItem[];
+  xpPolicyLabelVi?: string;
+  heartRecoveriesUsed?: number;
+  endedByOutOfHearts?: boolean;
+}
+
+export interface GrammarExample {
+  en: string;
+  vi: string;
+  highlight: string;
+  contextVi: string;
+}
+
+export interface GrammarMistakeFix {
+  wrongEn: string;
+  rightEn: string;
+  noteVi: string;
+}
+
+export interface GrammarQuizQuestion {
+  id: string;
+  kind: 'fill_blank' | 'error_fix' | 'choose_best';
+  promptVi: string;
+  sentenceEn: string;
+  options: string[];
+  correctIndex: number;
+  explanationVi: string;
+}
+
+export interface GrammarLesson {
+  id: string;
+  levelId: LevelId;
+  orderInLevel: number;
+  titleVi: string;
+  titleEn: string;
+  summaryVi: string;
+  formulaEn: string;
+  formulaVi: string;
+  officeContextVi: string;
+  imageUrl: string;
+  whenToUseVi: string[];
+  signalWords?: string[];
+  examples: GrammarExample[];
+  commonMistake: GrammarMistakeFix;
+  quickTipVi: string;
+  exercises: GrammarQuizQuestion[];
 }

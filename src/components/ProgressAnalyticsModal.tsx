@@ -7,6 +7,7 @@ import { audioEngine } from '../utils/audioEngine';
 import { GAME_THEMES } from '../utils/gameTheme';
 import { getAllKnownVocab, getDueVocabItems } from '../utils/vocabGamesEngine';
 import { JournalCornerVines, StorybookDividerTitle } from './StorybookOrnaments';
+import { StudyTimeChart } from './StudyTimeChart';
 
 interface ProgressAnalyticsModalProps {
   progress: PlayerProgress;
@@ -256,7 +257,7 @@ export const ProgressAnalyticsModal: React.FC<ProgressAnalyticsModalProps> = ({
       aria-label="Báo cáo tiến độ học tập"
     >
       <div
-        className={`relative w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-[28px] bg-journal-paper ${theme.journalShellBorder} p-4 sm:p-7 space-y-5 sm:space-y-6 my-auto animate-card-pop text-white`}
+        className={`relative w-full max-w-3xl max-h-[92dvh] overflow-y-auto rounded-[24px] sm:rounded-[28px] bg-journal-paper ${theme.journalShellBorder} p-4 sm:p-7 space-y-5 sm:space-y-6 my-auto animate-card-pop text-white`}
       >
         <JournalCornerVines />
 
@@ -389,6 +390,14 @@ export const ProgressAnalyticsModal: React.FC<ProgressAnalyticsModalProps> = ({
             </div>
           )}
         </div>
+
+        {/* Weekly & Monthly Study Time Analytics Chart */}
+        <StudyTimeChart
+          studySecondsByDate={progress.studySecondsByDate}
+          completedDates={progress.completedDates}
+          dailyGoalXp={progress.dailyGoalXp}
+          theme={theme}
+        />
 
         {/* 14-Day Learning Activity Heatmap */}
         <div className="rounded-2xl journal-inner-card p-4 space-y-3">

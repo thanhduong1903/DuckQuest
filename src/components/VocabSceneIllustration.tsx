@@ -8,54 +8,57 @@ interface VocabSceneIllustrationProps {
   className?: string;
 }
 
-type DuckColorVariant = 'white' | 'blue' | 'gold';
-type DuckMood = 'happy' | 'focused' | 'proud' | 'surprised';
-type DuckAccessory = 'none' | 'tie' | 'bowtie' | 'glasses' | 'headset' | 'cap';
-type DuckWingPose = 'rest' | 'wave' | 'point' | 'hold';
+type OtterColorVariant = 'white' | 'blue' | 'gold';
+type OtterMood = 'happy' | 'focused' | 'proud' | 'surprised';
+type OtterAccessory = 'none' | 'tie' | 'bowtie' | 'glasses' | 'headset' | 'cap';
+type OtterPawPose = 'rest' | 'wave' | 'point' | 'hold';
 
 interface OfficeDuckProps {
   x: number;
   y: number;
   scale?: number;
   flip?: boolean;
-  variant?: DuckColorVariant;
-  mood?: DuckMood;
-  accessory?: DuckAccessory;
-  wingPose?: DuckWingPose;
+  variant?: OtterColorVariant;
+  mood?: OtterMood;
+  accessory?: OtterAccessory;
+  wingPose?: OtterPawPose;
 }
 
-const DUCK_PALETTE: Record<
-  DuckColorVariant,
-  { body: string; belly: string; wing: string; tuft: string; cheek: string }
+const OTTER_PALETTE: Record<
+  OtterColorVariant,
+  { body: string; belly: string; muzzle: string; paw: string; earInner: string; cheek: string }
 > = {
   white: {
-    body: '#FFFFFF',
-    belly: '#F4F1FA',
-    wing: '#EBE7F7',
-    tuft: '#FFFFFF',
-    cheek: '#FFB0B0',
+    body: '#9E7052',
+    belly: '#F4E5CE',
+    muzzle: '#FDF4E6',
+    paw: '#563625',
+    earInner: '#3E2519',
+    cheek: '#F6B19D',
   },
   blue: {
-    body: '#5BA4FA',
-    belly: '#C7E2FF',
-    wing: '#3F86E0',
-    tuft: '#5BA4FA',
-    cheek: '#FF9CB5',
+    body: '#84746C',
+    belly: '#EFE6DA',
+    muzzle: '#FBF5EC',
+    paw: '#4A3C36',
+    earInner: '#322723',
+    cheek: '#F2A7A7',
   },
   gold: {
-    body: '#FFD166',
-    belly: '#FFF2C6',
-    wing: '#F2B83B',
-    tuft: '#FFD166',
-    cheek: '#FF9A76',
+    body: '#BC854E',
+    belly: '#F9EBD2',
+    muzzle: '#FFF6E6',
+    paw: '#653F20',
+    earInner: '#442A14',
+    cheek: '#F5A584',
   },
 };
 
 const INK = '#181424';
 
 /**
- * Reusable bold-inked 2D cel-shaded cartoon Office Duck matching the OfficeQuest UI concept.
- * Coordinate origin (0, 0) is the center of the duck's torso so placing ducks in scenes is effortless.
+ * Reusable bold-inked 2D cel-shaded cartoon Office River Otter matching the OfficeQuest Otter theme.
+ * Coordinate origin (0, 0) is the center of the otter's torso so placing otters in scenes is effortless.
  */
 const OfficeDuck: React.FC<OfficeDuckProps> = ({
   x,
@@ -67,7 +70,7 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
   accessory = 'tie',
   wingPose = 'rest',
 }) => {
-  const pal = DUCK_PALETTE[variant];
+  const pal = OTTER_PALETTE[variant];
   const transform = `translate(${x}, ${y}) scale(${flip ? -scale : scale}, ${scale})`;
 
   return (
@@ -75,49 +78,53 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
       {/* Ground shadow */}
       <ellipse cx="0" cy="40" rx="28" ry="6.5" fill="#181424" opacity="0.14" />
 
-      {/* Orange webbed feet */}
+      {/* Plush tapering river otter tail */}
       <path
-        d="M-14 31 L-16 39 C-22 39 -23 42 -15 42 L-6 42 C-4 42 -5 38 -9 38 L-9 31 Z"
-        fill="#FF9838"
-        stroke={INK}
-        strokeWidth="2.4"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M9 31 L9 38 C5 38 4 42 12 42 L20 42 C24 42 22 38 16 38 L14 31 Z"
-        fill="#FF9838"
-        stroke={INK}
-        strokeWidth="2.4"
-        strokeLinejoin="round"
-      />
-
-      {/* Tail feathers */}
-      <path
-        d="M-24 10 C-36 6 -38 -4 -26 -2 C-31 -8 -24 -12 -18 -4 Z"
+        d="M-21 22 C-39 20 -44 4 -34 -3 C-29 -6 -25 2 -28 8 C-25 11 -18 11 -15 15 Z"
         fill={pal.body}
         stroke={INK}
         strokeWidth="2.5"
         strokeLinejoin="round"
       />
 
-      {/* Plump duck body */}
+      {/* Dark brown otter feet */}
+      <ellipse
+        cx="-12"
+        cy="38"
+        rx="9.5"
+        ry="5"
+        fill={pal.paw}
+        stroke={INK}
+        strokeWidth="2.4"
+      />
+      <ellipse
+        cx="12"
+        cy="38"
+        rx="9.5"
+        ry="5"
+        fill={pal.paw}
+        stroke={INK}
+        strokeWidth="2.4"
+      />
+
+      {/* Plump otter torso */}
       <ellipse
         cx="0"
-        cy="12"
-        rx="26"
+        cy="13"
+        rx="25"
         ry="24"
         fill={pal.body}
         stroke={INK}
         strokeWidth="2.8"
       />
-      {/* Soft belly highlight */}
-      <ellipse cx="4" cy="17" rx="16" ry="15" fill={pal.belly} />
+      {/* Soft cream belly patch */}
+      <ellipse cx="3" cy="17" rx="15.5" ry="16" fill={pal.belly} />
 
-      {/* Back/left wing (for wave or hold) */}
+      {/* Back/left waving paw */}
       {wingPose === 'wave' && (
         <path
-          d="M-21 4 C-36 -6 -40 -22 -28 -24 C-20 -25 -16 -12 -14 0 Z"
-          fill={pal.wing}
+          d="M-20 4 C-34 -5 -38 -20 -28 -23 C-21 -25 -16 -12 -14 0 Z"
+          fill={pal.paw}
           stroke={INK}
           strokeWidth="2.6"
           strokeLinejoin="round"
@@ -157,24 +164,24 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
         </g>
       )}
 
-      {/* Duck Head */}
-      <circle
+      {/* Cute small rounded otter ears */}
+      <circle cx="-17" cy="-35" r="6" fill={pal.body} stroke={INK} strokeWidth="2.4" />
+      <circle cx="-17" cy="-35" r="2.8" fill={pal.earInner} />
+      <circle cx="20" cy="-35" r="6" fill={pal.body} stroke={INK} strokeWidth="2.4" />
+      <circle cx="20" cy="-35" r="2.8" fill={pal.earInner} />
+
+      {/* Otter Head */}
+      <ellipse
         cx="2"
-        cy="-24"
-        r="21"
+        cy="-23"
+        rx="22"
+        ry="19.5"
         fill={pal.body}
         stroke={INK}
         strokeWidth="2.8"
       />
-      {/* Cute head feather tuft */}
-      <path
-        d="M-2 -44 C-5 -54 4 -55 5 -45 C9 -53 16 -49 10 -42"
-        fill={pal.tuft}
-        stroke={INK}
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      {/* Cream cheeks & snout mask */}
+      <ellipse cx="4" cy="-16" rx="18" ry="11.5" fill={pal.muzzle} />
 
       {/* Cap accessory */}
       {accessory === 'cap' && (
@@ -201,21 +208,21 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
       {accessory === 'headset' && (
         <g>
           <path
-            d="M-19 -24 C-19 -48 22 -48 22 -24"
+            d="M-20 -24 C-20 -48 23 -48 23 -24"
             fill="none"
             stroke="#4D468E"
             strokeWidth="4.2"
             strokeLinecap="round"
           />
           <path
-            d="M-19 -24 C-19 -48 22 -48 22 -24"
+            d="M-20 -24 C-20 -48 23 -48 23 -24"
             fill="none"
             stroke={INK}
             strokeWidth="1.5"
             strokeLinecap="round"
           />
           <rect
-            x="-23"
+            x="-24"
             y="-31"
             width="8"
             height="14"
@@ -225,39 +232,39 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
             strokeWidth="2.2"
           />
           <path
-            d="M-18 -18 C-14 -10 2 -9 12 -12"
+            d="M-18 -18 C-14 -10 2 -9 13 -12"
             fill="none"
             stroke={INK}
             strokeWidth="2.2"
             strokeLinecap="round"
           />
-          <circle cx="13" cy="-12" r="3" fill="#52E09A" stroke={INK} strokeWidth="1.8" />
+          <circle cx="14" cy="-12" r="3" fill="#52E09A" stroke={INK} strokeWidth="1.8" />
         </g>
       )}
 
       {/* Rosy cheek */}
-      <ellipse cx="-5" cy="-18" rx="4.5" ry="2.8" fill={pal.cheek} opacity="0.65" />
+      <ellipse cx="-6" cy="-16" rx="4.2" ry="2.6" fill={pal.cheek} opacity="0.6" />
 
       {/* Eyes based on mood */}
       {mood === 'happy' && (
         <g>
-          <circle cx="-4" cy="-27" r="3.4" fill={INK} />
-          <circle cx="-5" cy="-28.3" r="1.2" fill="#FFFFFF" />
-          <circle cx="11" cy="-27" r="3.4" fill={INK} />
-          <circle cx="10" cy="-28.3" r="1.2" fill="#FFFFFF" />
+          <circle cx="-4" cy="-26" r="3.4" fill={INK} />
+          <circle cx="-5" cy="-27.3" r="1.2" fill="#FFFFFF" />
+          <circle cx="12" cy="-26" r="3.4" fill={INK} />
+          <circle cx="11" cy="-27.3" r="1.2" fill="#FFFFFF" />
         </g>
       )}
       {mood === 'proud' && (
         <g>
           <path
-            d="M-8 -26 C-6 -30 -1 -30 0 -26"
+            d="M-8 -25 C-6 -29 -1 -29 0 -25"
             fill="none"
             stroke={INK}
             strokeWidth="2.6"
             strokeLinecap="round"
           />
           <path
-            d="M7 -26 C9 -30 14 -30 15 -26"
+            d="M8 -25 C10 -29 15 -29 16 -25"
             fill="none"
             stroke={INK}
             strokeWidth="2.6"
@@ -267,20 +274,20 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
       )}
       {mood === 'focused' && (
         <g>
-          <circle cx="-4" cy="-26" r="3.2" fill={INK} />
-          <circle cx="-5" cy="-27.2" r="1.1" fill="#FFFFFF" />
-          <circle cx="11" cy="-26" r="3.2" fill={INK} />
-          <circle cx="10" cy="-27.2" r="1.1" fill="#FFFFFF" />
-          <path d="M-9 -33 L0 -31" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M7 -31 L16 -33" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="-4" cy="-25" r="3.2" fill={INK} />
+          <circle cx="-5" cy="-26.2" r="1.1" fill="#FFFFFF" />
+          <circle cx="12" cy="-25" r="3.2" fill={INK} />
+          <circle cx="11" cy="-26.2" r="1.1" fill="#FFFFFF" />
+          <path d="M-9 -32 L0 -30" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M8 -30 L17 -32" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
         </g>
       )}
       {mood === 'surprised' && (
         <g>
-          <circle cx="-4" cy="-27" r="4.4" fill="#FFFFFF" stroke={INK} strokeWidth="2" />
-          <circle cx="-3.5" cy="-27" r="2" fill={INK} />
-          <circle cx="11" cy="-27" r="4.4" fill="#FFFFFF" stroke={INK} strokeWidth="2" />
-          <circle cx="11.5" cy="-27" r="2" fill={INK} />
+          <circle cx="-4" cy="-26" r="4.4" fill="#FFFFFF" stroke={INK} strokeWidth="2" />
+          <circle cx="-3.5" cy="-26" r="2" fill={INK} />
+          <circle cx="12" cy="-26" r="4.4" fill="#FFFFFF" stroke={INK} strokeWidth="2" />
+          <circle cx="12.5" cy="-26" r="2" fill={INK} />
         </g>
       )}
 
@@ -289,7 +296,7 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
         <g>
           <circle
             cx="-4"
-            cy="-26.5"
+            cy="-25.5"
             r="6.5"
             fill="#FFFFFF"
             fillOpacity="0.35"
@@ -297,39 +304,38 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
             strokeWidth="2.4"
           />
           <circle
-            cx="11"
-            cy="-26.5"
+            cx="12"
+            cy="-25.5"
             r="6.5"
             fill="#FFFFFF"
             fillOpacity="0.35"
             stroke="#4D468E"
             strokeWidth="2.4"
           />
-          <path d="M2.5 -26.5 L4.5 -26.5" stroke="#4D468E" strokeWidth="2.4" />
+          <path d="M2.5 -25.5 L5.5 -25.5" stroke="#4D468E" strokeWidth="2.4" />
         </g>
       )}
 
-      {/* Signature cartoon orange duck bill */}
+      {/* Signature cute dark otter nose, inverted-Y smile & whiskers */}
+      <ellipse cx="6" cy="-20" rx="5.2" ry="3.4" fill="#2A1912" stroke={INK} strokeWidth="1.6" />
       <path
-        d="M8 -21 C20 -23 28 -18 27 -13 C26 -8 15 -7 7 -11 C4 -13 4 -19 8 -21 Z"
-        fill="#FF9838"
-        stroke={INK}
-        strokeWidth="2.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M11 -14 C16 -13 21 -14 24 -16"
+        d="M6 -16.6 L6 -13.2 M6 -13.2 Q2 -10.5 -1 -12.5 M6 -13.2 Q10 -10.5 13 -12.5"
         fill="none"
         stroke={INK}
-        strokeWidth="1.8"
+        strokeWidth="2"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
+      <g stroke="#5D4234" strokeWidth="1.35" strokeLinecap="round" opacity="0.85">
+        <path d="M-9 -18 L-21 -19 M-9 -14 L-20 -12" />
+        <path d="M18 -18 L29 -19 M18 -14 L28 -12" />
+      </g>
 
-      {/* Foreground Wing based on pose */}
+      {/* Foreground Paw based on pose */}
       {wingPose === 'rest' && (
         <path
-          d="M-14 4 C-22 10 -20 24 -8 25 C0 26 4 17 0 9 C-3 3 -10 1 -14 4 Z"
-          fill={pal.wing}
+          d="M-14 6 C-21 12 -18 24 -8 24 C-1 24 3 16 -1 9 C-4 4 -10 2 -14 6 Z"
+          fill={pal.paw}
           stroke={INK}
           strokeWidth="2.5"
           strokeLinejoin="round"
@@ -337,8 +343,8 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
       )}
       {wingPose === 'wave' && (
         <path
-          d="M-12 6 C-18 14 -14 24 -4 24 C3 24 6 16 1 9 Z"
-          fill={pal.wing}
+          d="M-12 7 C-17 14 -13 24 -4 24 C3 24 6 16 1 9 Z"
+          fill={pal.paw}
           stroke={INK}
           strokeWidth="2.5"
           strokeLinejoin="round"
@@ -346,8 +352,8 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
       )}
       {wingPose === 'point' && (
         <path
-          d="M10 4 C22 -2 34 -4 37 2 C39 8 28 14 14 14 Z"
-          fill={pal.wing}
+          d="M10 5 C21 -1 33 -3 36 3 C38 8 27 14 14 14 Z"
+          fill={pal.paw}
           stroke={INK}
           strokeWidth="2.5"
           strokeLinejoin="round"
@@ -355,8 +361,8 @@ const OfficeDuck: React.FC<OfficeDuckProps> = ({
       )}
       {wingPose === 'hold' && (
         <path
-          d="M10 6 C20 6 29 10 28 16 C27 22 15 22 8 16 Z"
-          fill={pal.wing}
+          d="M10 6 C20 6 28 10 27 16 C26 22 15 22 8 16 Z"
+          fill={pal.paw}
           stroke={INK}
           strokeWidth="2.5"
           strokeLinejoin="round"
@@ -385,7 +391,7 @@ export const VocabSceneIllustration: React.FC<VocabSceneIllustrationProps> = ({
       >
         <img
           src={imageUrl}
-          alt={`Minh họa chú vịt công sở cho từ ${word}`}
+          alt={`Minh họa rái cá công sở cho từ ${word}`}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.04]"
@@ -820,7 +826,7 @@ export const VocabSceneIllustration: React.FC<VocabSceneIllustrationProps> = ({
     <div
       className={`relative overflow-hidden rounded-2xl border-[3px] border-[#181424] dark:border-[#4E517A] shadow-[0_4px_0_#181424] dark:shadow-[0_4px_0_#0D0C18] bg-[#EAE5F5] aspect-[4/3] ${className}`}
       role="img"
-      aria-label={`Minh họa chú vịt công sở cho từ ${word}`}
+      aria-label={`Minh họa rái cá công sở cho từ ${word}`}
     >
       {renderSceneSvg()}
     </div>

@@ -32,11 +32,14 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
-    // Validation Blueprint: UserProfile
+    // Validation Blueprint: UserProfile (with One-Time Otter & Name Onboarding)
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
           'uid',
           'displayName',
+          'learnerName',
+          'otterCharacterId',
+          'onboardingCompleted',
           'photoUrl',
           'createdAt',
           'updatedAt'
@@ -44,6 +47,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid',
           'displayName',
+          'learnerName',
+          'otterCharacterId',
+          'onboardingCompleted',
+          'onboardingCompletedAt',
           'photoUrl',
           'createdAt',
           'updatedAt'
@@ -57,169 +64,145 @@ service cloud.firestore {
         data.displayName.size() <= 100 &&
         data.photoUrl is string &&
         data.photoUrl.size() <= 500 &&
+        data.onboardingCompleted is bool &&
+        (
+          (
+            data.onboardingCompleted == false &&
+            data.learnerName is string &&
+            data.learnerName.size() == 0 &&
+            data.otterCharacterId is string &&
+            data.otterCharacterId.size() == 0 &&
+            !('onboardingCompletedAt' in data)
+          ) ||
+          (
+            data.onboardingCompleted == true &&
+            data.learnerName is string &&
+            data.learnerName.size() >= 2 &&
+            data.learnerName.size() <= 40 &&
+            data.otterCharacterId is string &&
+            data.otterCharacterId.size() <= 32 &&
+            data.otterCharacterId in [
+              'river_classic',
+              'golden_honey',
+              'mist_silver',
+              'espresso_scholar'
+            ] &&
+            'onboardingCompletedAt' in data &&
+            data.onboardingCompletedAt is timestamp
+          )
+        ) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
-    // Validation Blueprint: LearnerProgress
-    function isValidLearnerProgress(data, userId) {
-      return data.keys().hasAll([
-          'ownerId',
-          'xp',
-          'duckCoins',
-          'xpCoinRemainder',
-          'ownedItemIds',
-          'itemCounts',
-          'equippedCosmetics',
-          'activeBoosts',
-          'streakDays',
-          'longestStreakDays',
-          'lastPlayedDate',
-          'lastDailyResetDate',
-          'completedDates',
-          'dailyXp',
-          'dailyGoalXp',
-          'dailyMissions',
-          'unlockedLevels',
-          'freeExploreUnlocked',
-          'moduleProgress',
-          'masteredWordIds',
-          'shadowedPhraseIds',
-          'customVocabDecks',
-          'vocabSrs',
-          'vocabGameBestScores',
-          'testHistory',
-          'soundMuted',
-          'theme',
-          'createdAt',
-          'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'ownerId',
-          'xp',
-          'duckCoins',
-          'xpCoinRemainder',
-          'ownedItemIds',
-          'itemCounts',
-          'equippedCosmetics',
-          'activeBoosts',
-          'streakDays',
-          'longestStreakDays',
-          'lastPlayedDate',
-          'lastDailyResetDate',
-          'completedDates',
-          'dailyXp',
-          'dailyGoalXp',
-          'dailyMissions',
-          'unlockedLevels',
-          'freeExploreUnlocked',
-          'moduleProgress',
-          'masteredWordIds',
-          'shadowedPhraseIds',
-          'customVocabDecks',
-          'vocabSrs',
-          'vocabGameBestScores',
-          'testHistory',
-          'soundMuted',
-          'theme',
-          'createdAt',
-          'updatedAt'
-        ]) &&
-        data.ownerId is string &&
-        data.ownerId == request.auth.uid &&
-        data.ownerId == userId &&
-        isValidId(data.ownerId) &&
-        data.xp is int &&
-        data.xp >= 0 &&
-        data.xp <= 10000000 &&
-        data.duckCoins is int &&
-        data.duckCoins >= 0 &&
-        data.duckCoins <= 10000000 &&
-        data.xpCoinRemainder is int &&
-        data.xpCoinRemainder >= 0 &&
-        data.xpCoinRemainder <= 100 &&
-        data.ownedItemIds is list &&
-        data.ownedItemIds.size() <= 100 &&
-        (data.ownedItemIds.size() == 0 || data.ownedItemIds[0] is string) &&
-        data.itemCounts is map &&
-        data.itemCounts.size() <= 30 &&
-        data.equippedCosmetics is map &&
-        data.equippedCosmetics.size() <= 10 &&
-        data.activeBoosts is map &&
-        data.activeBoosts.keys().hasAll([
-          'xpBoostSessions',
-          'extraHeartSessions',
-          'missionBonusClaims'
-        ]) &&
-        data.activeBoosts.keys().hasOnly([
-          'xpBoostSessions',
-          'extraHeartSessions',
-          'missionBonusClaims'
-        ]) &&
-        data.activeBoosts.xpBoostSessions is int &&
-        data.activeBoosts.xpBoostSessions >= 0 &&
-        data.activeBoosts.xpBoostSessions <= 100 &&
-        data.activeBoosts.extraHeartSessions is int &&
-        data.activeBoosts.extraHeartSessions >= 0 &&
-        data.activeBoosts.extraHeartSessions <= 100 &&
-        data.activeBoosts.missionBonusClaims is int &&
-        data.activeBoosts.missionBonusClaims >= 0 &&
-        data.activeBoosts.missionBonusClaims <= 100 &&
-        data.streakDays is int &&
-        data.streakDays >= 0 &&
-        data.streakDays <= 10000 &&
-        data.longestStreakDays is int &&
-        data.longestStreakDays >= 0 &&
-        data.longestStreakDays <= 10000 &&
-        data.lastPlayedDate is string &&
-        data.lastPlayedDate.size() <= 16 &&
-        data.lastDailyResetDate is string &&
-        data.lastDailyResetDate.size() <= 16 &&
-        data.completedDates is list &&
-        data.completedDates.size() <= 31 &&
-        (data.completedDates.size() == 0 || data.completedDates[0] is string) &&
-        data.dailyXp is int &&
-        data.dailyXp >= 0 &&
-        data.dailyXp <= 100000 &&
-        data.dailyGoalXp is int &&
-        data.dailyGoalXp >= 50 &&
-        data.dailyGoalXp <= 1000 &&
-        data.dailyMissions is map &&
-        data.dailyMissions.keys().hasAll(['dateIso', 'missions']) &&
-        data.dailyMissions.keys().hasOnly(['dateIso', 'missions']) &&
-        data.dailyMissions.dateIso is string &&
-        data.dailyMissions.dateIso.size() <= 16 &&
-        data.dailyMissions.missions is list &&
-        data.dailyMissions.missions.size() <= 10 &&
-        (data.dailyMissions.missions.size() == 0 || data.dailyMissions.missions[0] is map) &&
-        data.unlockedLevels is list &&
+    function isAllowedLearnerProgressKeySet(keySet) {
+      return keySet.hasOnly([
+        'ownerId',
+        'xp',
+        'duckCoins',
+        'xpCoinRemainder',
+        'ownedItemIds',
+        'itemCounts',
+        'equippedCosmetics',
+        'activeBoosts',
+        'streakDays',
+        'longestStreakDays',
+        'lastPlayedDate',
+        'lastDailyResetDate',
+        'completedDates',
+        'studySecondsByDate',
+        'dailyXp',
+        'dailyGoalXp',
+        'dailyMissions',
+        'dailyAntiFarm',
+        'unlockedLevels',
+        'freeExploreUnlocked',
+        'moduleProgress',
+        'masteredWordIds',
+        'shadowedPhraseIds',
+        'completedGrammarIds',
+        'completedSkillStudioIds',
+        'mistakeNotebook',
+        'studyNotes',
+        'placementLevel',
+        'placementScorePercent',
+        'placementCompletedIso',
+        'customVocabDecks',
+        'vocabSrs',
+        'vocabGameBestScores',
+        'testHistory',
+        'soundMuted',
+        'theme',
+        'createdAt',
+        'updatedAt'
+      ]);
+    }
+
+    function isValidLearnerCore(data) {
+      let b = data.activeBoosts;
+      let m = data.dailyMissions;
+      return data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+        data.duckCoins is int && data.duckCoins >= 0 && data.duckCoins <= 10000000 &&
+        data.xpCoinRemainder is int && data.xpCoinRemainder >= 0 && data.xpCoinRemainder <= 100 &&
+        data.ownedItemIds is list && data.ownedItemIds.size() <= 100 &&
+        data.itemCounts is map && data.itemCounts.size() <= 30 &&
+        data.equippedCosmetics is map && data.equippedCosmetics.size() <= 10 &&
+        b is map && b.size() == 3 &&
+        b.xpBoostSessions is int && b.xpBoostSessions >= 0 && b.xpBoostSessions <= 100 &&
+        b.extraHeartSessions is int && b.extraHeartSessions >= 0 && b.extraHeartSessions <= 100 &&
+        b.missionBonusClaims is int && b.missionBonusClaims >= 0 && b.missionBonusClaims <= 100 &&
+        data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+        data.longestStreakDays is int && data.longestStreakDays >= 0 && data.longestStreakDays <= 10000 &&
+        data.lastPlayedDate is string && data.lastPlayedDate.size() <= 16 &&
+        data.lastDailyResetDate is string && data.lastDailyResetDate.size() <= 16 &&
+        data.completedDates is list && data.completedDates.size() <= 31 &&
+        data.studySecondsByDate is map && data.studySecondsByDate.size() <= 365 &&
+        data.dailyXp is int && data.dailyXp >= 0 && data.dailyXp <= 100000 &&
+        data.dailyGoalXp is int && data.dailyGoalXp >= 50 && data.dailyGoalXp <= 1000 &&
+        m is map && m.size() == 2 &&
+        m.dateIso is string && m.dateIso.size() <= 16 &&
+        m.missions is list && m.missions.size() <= 10;
+    }
+
+    function isValidDailyAntiFarm(af) {
+      return af is map &&
+        af.size() == 4 &&
+        af.dateIso is string && af.dateIso.size() <= 16 &&
+        af.creditedVocabMasterIds is list && af.creditedVocabMasterIds.size() <= 200 &&
+        af.creditedSrsWordIds is list && af.creditedSrsWordIds.size() <= 300 &&
+        af.reviewSkillCounts is map && af.reviewSkillCounts.size() <= 100;
+    }
+
+    function isValidLearnerCurriculum(data) {
+      return data.unlockedLevels is list &&
         data.unlockedLevels.size() >= 1 &&
         data.unlockedLevels.size() <= 5 &&
-        data.unlockedLevels[0] is string &&
         data.unlockedLevels.hasOnly(['A1', 'A2', 'B1', 'B2', 'C1']) &&
-        data.freeExploreUnlocked is bool &&
         data.freeExploreUnlocked == false &&
-        data.moduleProgress is map &&
-        data.moduleProgress.size() <= 100 &&
-        data.masteredWordIds is list &&
-        data.masteredWordIds.size() <= 4000 &&
-        (data.masteredWordIds.size() == 0 || data.masteredWordIds[0] is string) &&
-        data.shadowedPhraseIds is list &&
-        data.shadowedPhraseIds.size() <= 200 &&
-        (data.shadowedPhraseIds.size() == 0 || data.shadowedPhraseIds[0] is string) &&
-        data.customVocabDecks is list &&
-        data.customVocabDecks.size() <= 25 &&
-        (data.customVocabDecks.size() == 0 || data.customVocabDecks[0] is map) &&
-        data.vocabSrs is map &&
-        data.vocabSrs.size() <= 4000 &&
-        data.vocabGameBestScores is map &&
-        data.vocabGameBestScores.size() <= 10 &&
-        data.testHistory is list &&
-        data.testHistory.size() <= 30 &&
-        (data.testHistory.size() == 0 || data.testHistory[0] is map) &&
+        data.moduleProgress is map && data.moduleProgress.size() <= 100 &&
+        data.masteredWordIds is list && data.masteredWordIds.size() <= 4000 &&
+        data.shadowedPhraseIds is list && data.shadowedPhraseIds.size() <= 200 &&
+        data.completedGrammarIds is list && data.completedGrammarIds.size() <= 100 &&
+        data.completedSkillStudioIds is list && data.completedSkillStudioIds.size() <= 120 &&
+        data.mistakeNotebook is list && data.mistakeNotebook.size() <= 60 &&
+        data.studyNotes is list && data.studyNotes.size() <= 100 &&
+        data.placementLevel in ['', 'A1', 'A2', 'B1', 'B2', 'C1'] &&
+        data.placementScorePercent is int && data.placementScorePercent >= 0 && data.placementScorePercent <= 100 &&
+        data.placementCompletedIso is string && data.placementCompletedIso.size() <= 40 &&
+        data.customVocabDecks is list && data.customVocabDecks.size() <= 25 &&
+        data.vocabSrs is map && data.vocabSrs.size() <= 4000 &&
+        data.vocabGameBestScores is map && data.vocabGameBestScores.size() <= 10 &&
+        data.testHistory is list && data.testHistory.size() <= 30;
+    }
+
+    // Validation Blueprint: LearnerProgress (kept lean to stay well under Firestore's 1,000-expression limit)
+    function isValidLearnerProgress(data, userId) {
+      return isAllowedLearnerProgressKeySet(data.keys()) &&
+        data.ownerId == userId &&
+        isValidLearnerCore(data) &&
+        (!('dailyAntiFarm' in data) || isValidDailyAntiFarm(data.dailyAntiFarm)) &&
+        isValidLearnerCurriculum(data) &&
         data.soundMuted is bool &&
-        data.theme is string &&
-        data.theme.size() <= 32 &&
         data.theme in ['game_lobby', 'arcade', 'pixel_rpg', 'tabletop', 'night_study'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -232,19 +215,88 @@ service cloud.firestore {
         isOwner(userId) &&
         isValidUserProfile(incoming(), userId) &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          incoming().onboardingCompleted == false ||
+          incoming().onboardingCompletedAt == request.time
+        );
       allow update: if isValidId(userId) &&
         isOwner(userId) &&
         isValidUserProfile(incoming(), userId) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName',
-          'photoUrl',
-          'updatedAt'
-        ]);
+        (
+          // Action 1: Complete one-time otter character & learner name onboarding (terminal lock)
+          (
+            (!('onboardingCompleted' in existing()) || existing().onboardingCompleted == false) &&
+            incoming().onboardingCompleted == true &&
+            incoming().onboardingCompletedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'learnerName',
+              'otterCharacterId',
+              'onboardingCompleted',
+              'onboardingCompletedAt',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Sync Google avatar/displayName BEFORE onboarding (never touches onboarding state)
+          (
+            ('onboardingCompleted' in existing()) &&
+            existing().onboardingCompleted == false &&
+            incoming().onboardingCompleted == false &&
+            incoming().learnerName == existing().learnerName &&
+            incoming().otterCharacterId == existing().otterCharacterId &&
+            !('onboardingCompletedAt' in incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoUrl',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 3: Sync Google avatar AFTER onboarding (learnerName, displayName & otterCharacterId remain strictly immutable)
+          (
+            ('onboardingCompleted' in existing()) &&
+            existing().onboardingCompleted == true &&
+            incoming().onboardingCompleted == true &&
+            incoming().learnerName == existing().learnerName &&
+            incoming().displayName == existing().displayName &&
+            incoming().otterCharacterId == existing().otterCharacterId &&
+            incoming().onboardingCompletedAt == existing().onboardingCompletedAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'photoUrl',
+              'updatedAt'
+            ])
+          )
+        );
       allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    function isValidLearnerProgressCreate(d, userId) {
+      return isValidLearnerProgress(d, userId) &&
+        d.createdAt == request.time &&
+        d.updatedAt == request.time;
+    }
+
+    function isValidLearnerProgressUpdate(d, e, userId) {
+      let hasValidOldCreatedAt = ('createdAt' in e) && e.createdAt is timestamp;
+      let hasValidOldOwner = ('ownerId' in e) && e.ownerId == userId;
+      return isValidLearnerProgress(d, userId) &&
+        d.updatedAt == request.time &&
+        (
+          // Action 1: Standard progress sync on clean documents (ownerId & createdAt remain strictly immutable)
+          (
+            hasValidOldOwner &&
+            hasValidOldCreatedAt &&
+            d.createdAt == e.createdAt
+          ) ||
+          // Action 2: One-time legacy schema migration when existing document has deprecated keys or invalid createdAt/ownerId
+          (
+            (!hasValidOldOwner || !hasValidOldCreatedAt || !isAllowedLearnerProgressKeySet(e.keys())) &&
+            (hasValidOldCreatedAt ? d.createdAt == e.createdAt : d.createdAt == request.time)
+          )
+        );
     }
 
     match /learnerProgress/{userId} {
@@ -252,44 +304,10 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidId(userId) &&
         isOwner(userId) &&
-        isValidLearnerProgress(incoming(), userId) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        isValidLearnerProgressCreate(incoming(), userId);
       allow update: if isValidId(userId) &&
         isOwner(userId) &&
-        isValidLearnerProgress(incoming(), userId) &&
-        incoming().ownerId == existing().ownerId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'xp',
-          'duckCoins',
-          'xpCoinRemainder',
-          'ownedItemIds',
-          'itemCounts',
-          'equippedCosmetics',
-          'activeBoosts',
-          'streakDays',
-          'longestStreakDays',
-          'lastPlayedDate',
-          'lastDailyResetDate',
-          'completedDates',
-          'dailyXp',
-          'dailyGoalXp',
-          'dailyMissions',
-          'unlockedLevels',
-          'freeExploreUnlocked',
-          'moduleProgress',
-          'masteredWordIds',
-          'shadowedPhraseIds',
-          'customVocabDecks',
-          'vocabSrs',
-          'vocabGameBestScores',
-          'testHistory',
-          'soundMuted',
-          'theme',
-          'updatedAt'
-        ]);
+        isValidLearnerProgressUpdate(incoming(), existing(), userId);
       allow delete: if isValidId(userId) && isOwner(userId);
     }
   }

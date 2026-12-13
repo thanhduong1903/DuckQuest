@@ -5,7 +5,6 @@ import {
   Headphones,
   Lock,
   Mic,
-  MicOff,
   Play,
   Repeat,
   RotateCcw,
@@ -46,24 +45,25 @@ const SPEEDS: { value: number; label: string }[] = [
   { value: 1.0, label: '1.0x Chuẩn' },
 ];
 
-export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
+export interface ShadowingWorkspaceProps {
+  progress: PlayerProgress;
+  selectedLevel: LevelId;
+  initialTopicId?: string;
+  onCompleteDrill: (drillId: string, scorePercent: number) => { xpEarned: number };
+  onSelectLevel?: (level: LevelId) => void;
+}
+
+export const ShadowingWorkspace: React.FC<ShadowingWorkspaceProps> = ({
   progress,
-  initialLevel,
+  selectedLevel,
   initialTopicId,
-  onBack,
-  onToggleMute,
   onCompleteDrill,
+  onSelectLevel,
 }) => {
   const activeThemeId = progress.theme === 'night_study' ? 'night_study' : 'game_lobby';
   const theme = GAME_THEMES[activeThemeId];
   const highestUnlocked = getHighestUnlockedLevel(progress.unlockedLevels);
-
-  const [selectedLevel, setSelectedLevel] = useState<LevelId>(() => {
-    if (initialLevel && progress.unlockedLevels.includes(initialLevel)) {
-      return initialLevel;
-    }
-    return highestUnlocked;
-  });
+  const isLevelUnlocked = progress.unlockedLevels.includes(selectedLevel);
 
   const levelDrills = useMemo(
     () => SHADOWING_DRILLS.filter((d) => d.levelId === selectedLevel),
@@ -75,7 +75,7 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
       const matched = SHADOWING_DRILLS.find(
         (d) =>
           d.topicId === initialTopicId &&
-          progress.unlockedLevels.includes(d.levelId)
+          d.levelId === selectedLevel
       );
       if (matched) return matched.id;
     }
@@ -105,6 +105,7 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
   const voiceRecorder = useMemo(() => createVoiceRecorder(), []);
 
   const [isRecording, setIsRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
   const [liveTranscript, setLiveTranscript] = useState('');
   const [speechResult, setSpeechResult] = useState<SpeechEvalResult | null>(null);
   const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
@@ -149,6 +150,7 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
     recController.stop();
     voiceRecorder.cancel();
     setIsRecording(false);
+    setRecordingSec(0);
     setLiveTranscript('');
     latestTranscriptRef.current = '';
     setSpeechResult(null);
@@ -159,6 +161,32 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
       return null;
     });
   }, [recController, stopAllAudio, voiceRecorder]);
+
+  useEffect(() => {
+    if (!isRecording) return;
+    const timer = window.setInterval(() => {
+      setRecordingSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isRecording]);
+
+  useEffect(() => {
+    if (initialTopicId) {
+      const matched = levelDrills.find((d) => d.topicId === initialTopicId);
+      if (matched) {
+        setSelectedDrillId(matched.id);
+        return;
+      }
+    }
+    if (!levelDrills.some((d) => d.id === selectedDrillId) && levelDrills[0]) {
+      setSelectedDrillId(levelDrills[0].id);
+    }
+  }, [initialTopicId, levelDrills, selectedDrillId]);
+
+  useEffect(() => {
+    resetPracticeState();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedLevel]);
 
   useEffect(() => {
     audioEngine.prefetchEnglish(activeDrill.englishText, voice);
@@ -304,6 +332,7 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
     }
 
     audioEngine.playMicStart();
+    setRecordingSec(0);
     setIsRecording(true);
 
     if (simultaneousShadow) {
@@ -312,12 +341,9 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
 
     if (recController.supported) {
       recController.start(
-        (transcript, isFinal) => {
+        (transcript) => {
           latestTranscriptRef.current = transcript;
           setLiveTranscript(transcript);
-          if (isFinal) {
-            finalizeRecording(transcript);
-          }
         },
         (errReason) => {
           if (!recorderOk) {
@@ -331,8 +357,9 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
           }
         },
         () => {
-          // Wait for explicit stop if MediaRecorder is active
-        }
+          // Wait for explicit user Stop button press
+        },
+        { continuous: true }
       );
     }
   };
@@ -368,129 +395,54 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
     setLastXpBanner(xpEarned);
   };
 
-  return (
-    <div className={`min-h-[100dvh] ${theme.canvasBg} flex flex-col transition-colors duration-200 pb-10 pb-safe`}>
-      {/* Sticky HUD Header */}
-      <header className={`${theme.headerBg} px-2.5 sm:px-8 py-2.5 sm:py-3 sticky top-0 z-30`}>
-        <div className="max-w-[1200px] mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                stopAllAudio();
-                audioEngine.playTap();
-                onBack();
-              }}
-              aria-label="Quay lại"
-              className="btn-game-3d h-10 w-10 rounded-full bg-[#3A356E] hover:bg-[#494387] border-2 border-[#181424] shadow-[0_2px_0_#181424] flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <CartoonArrowIcon direction="left" className="w-5 h-5" />
-            </button>
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold text-[#52E09A] uppercase tracking-wider truncate">
-                Speaking · Luyện Đọc &amp; Phát Âm
-              </div>
-              <h1 className="font-cartoon text-sm sm:text-xl font-bold text-white text-cartoon-crisp truncate">
-                PHÒNG SHADOWING
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="px-3 py-1.5 rounded-xl bg-[#221E43] border-2 border-[#181424] text-xs font-mono-num font-bold text-white whitespace-nowrap">
-              Đã thuộc: <span className="text-[#52E09A]">{masteredIds.size}/{SHADOWING_DRILLS.length}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-label={progress.soundMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-              className={`h-10 w-10 rounded-xl ${theme.btnSecondary} flex items-center justify-center shrink-0 cursor-pointer`}
-            >
-              {progress.soundMuted ? (
-                <VolumeX className="w-4 h-4 text-[#787196] dark:text-[#ACA6CF]" />
-              ) : (
-                <Volume2 className={`w-4 h-4 ${theme.accentText}`} />
-              )}
-            </button>
-          </div>
+  if (!isLevelUnlocked) {
+    return (
+      <div className="relative z-10 rounded-2xl journal-inner-card p-6 text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-[#EAE5F5] dark:bg-[#22243E] border-2 border-[#181424] flex items-center justify-center mx-auto">
+          <Lock className="w-5 h-5 text-[#554F73] dark:text-[#ACA6CF]" />
         </div>
-      </header>
+        <h3 className="font-cartoon text-lg font-bold text-[#181424] dark:text-[#F2EFFA]">
+          Bài luyện Nói &amp; Shadowing chặng {selectedLevel} đang khóa
+        </h3>
+        <p className="text-xs sm:text-sm text-[#554F73] dark:text-[#ACA6CF] max-w-md mx-auto">
+          Hoàn thành chặng {highestUnlocked} hoặc làm Test xếp lớp để mở khóa Shadowing chặng {selectedLevel}. Bạn vẫn có thể luyện Nghe, Đọc, Viết ở các tab bên cạnh.
+        </p>
+        {onSelectLevel && (
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playTap();
+              onSelectLevel(highestUnlocked);
+            }}
+            className={`min-h-[42px] px-5 rounded-xl font-cartoon text-xs sm:text-sm font-bold cursor-pointer ${theme.btnPrimary}`}
+          >
+            Về luyện Shadowing chặng {highestUnlocked}
+          </button>
+        )}
+      </div>
+    );
+  }
 
-      <main className="flex-1 px-3 sm:px-8 pt-4 sm:pt-6">
-        <div className="max-w-[1200px] mx-auto">
-          <div className={`relative rounded-[24px] sm:rounded-[30px] bg-journal-paper ${theme.journalShellBorder} p-4 sm:p-6 lg:p-7 space-y-5`}>
-            <JournalCornerVines />
+  return (
+    <div className="relative z-10 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <StorybookDividerTitle title={`NÓI & SHADOWING · ${selectedLevel}`} />
+          <p className="text-xs font-semibold text-[#D6D0F0] mt-0.5">
+            Nghe mẫu → Nhại theo từng cụm → Ghi âm đối chiếu ({levelDrills.filter((d) => masteredIds.has(d.id)).length}/{levelDrills.length} bài thuộc)
+          </p>
+        </div>
+      </div>
 
-            {/* Level Selector Tabs (Sequential A1 - C1 respected) */}
-            <section aria-label="Chọn cấp độ luyện Shadowing" className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <StorybookDividerTitle title="CHỌN CHẶNG LUYỆN SHADOWING (A1 – C1)" />
-                <span className="text-xs text-[#D6D0F0] font-semibold">
-                  Nghe mẫu → Nhại theo từng cụm → Ghi âm đối chiếu
-                </span>
-              </div>
-
-              <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-                {LEVELS.map((lvl) => {
-                  const unlocked = progress.unlockedLevels.includes(lvl.id);
-                  const active = selectedLevel === lvl.id;
-                  const doneInLevel = SHADOWING_DRILLS.filter(
-                    (d) => d.levelId === lvl.id && masteredIds.has(d.id)
-                  ).length;
-                  const totalInLevel = SHADOWING_DRILLS.filter(
-                    (d) => d.levelId === lvl.id
-                  ).length;
-
-                  return (
-                    <button
-                      key={lvl.id}
-                      type="button"
-                      disabled={!unlocked}
-                      onClick={() => {
-                        if (!unlocked) return;
-                        resetPracticeState();
-                        audioEngine.playTap();
-                        setSelectedLevel(lvl.id);
-                        const firstOfLevel = SHADOWING_DRILLS.find((d) => d.levelId === lvl.id);
-                        if (firstOfLevel) setSelectedDrillId(firstOfLevel.id);
-                      }}
-                      className={`p-2 sm:p-3 rounded-2xl border-[3px] text-left flex flex-col justify-between gap-1 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                        active
-                          ? 'bg-[#45D68E] text-[#112A1E] border-[#181424] shadow-[0_4px_0_#181424]'
-                          : 'journal-inner-card hover:brightness-98'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1 w-full">
-                        <span className="font-mono-num text-xs sm:text-sm font-bold">
-                          {lvl.id}
-                        </span>
-                        {!unlocked ? (
-                          <Lock className="w-3.5 h-3.5 text-[#554F73] dark:text-[#ACA6CF]" />
-                        ) : (
-                          <span className="font-mono-num text-[10px] sm:text-xs font-bold opacity-80">
-                            {doneInLevel}/{totalInLevel}
-                          </span>
-                        )}
-                      </div>
-                      <div className={`text-[10px] sm:text-xs font-bold truncate hidden sm:block ${active ? '' : 'text-[#322C4A] dark:text-[#D6D0F0]'}`}>
-                        {lvl.nameVi}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Main 2-Column Shadowing Workspace */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 pt-2">
-              {/* LEFT: Drill List */}
-              <aside className="lg:col-span-4 space-y-2.5">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#D6D0F0] px-1">
-                  Mẫu hội thoại chặng {selectedLevel} ({levelDrills.length} bài)
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2.5">
-                  {levelDrills.map((drill, idx) => {
+      {/* Main 2-Column Shadowing Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
+        {/* LEFT: Drill List */}
+        <aside className="lg:col-span-4 space-y-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#D6D0F0] px-1">
+            Mẫu hội thoại chặng {selectedLevel} ({levelDrills.length} bài)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2.5">
+            {levelDrills.map((drill, idx) => {
                     const isActive = drill.id === activeDrill.id;
                     const isDone = masteredIds.has(drill.id);
                     return (
@@ -736,7 +688,7 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
                           className={`min-h-[48px] px-6 rounded-2xl font-cartoon font-bold text-sm flex items-center justify-center gap-2 cursor-pointer ${theme.btnPrimary}`}
                         >
                           <Mic className="w-4 h-4 shrink-0" />
-                          <span>Thu âm &amp; Chấm Shadowing</span>
+                          <span>Bắt đầu ghi âm</span>
                         </button>
                       ) : (
                         <button
@@ -744,8 +696,15 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
                           onClick={handleStopShadowRecording}
                           className="btn-game-3d min-h-[48px] px-6 rounded-2xl bg-[#FF6B7D] hover:bg-[#F25569] text-white border-[3px] border-[#181424] shadow-[0_3px_0_#181424] font-cartoon font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                         >
-                          <MicOff className="w-4 h-4 shrink-0" />
-                          <span>Đang thu âm... Bấm để dừng &amp; chấm</span>
+                          <Square className="w-4 h-4 fill-current shrink-0" />
+                          <span>
+                            Dừng ghi âm &amp; Chấm điểm (
+                            <span className="font-mono-num">
+                              {String(Math.floor(recordingSec / 60)).padStart(2, '0')}:
+                              {String(recordingSec % 60).padStart(2, '0')}
+                            </span>
+                            )
+                          </span>
                         </button>
                       )}
 
@@ -758,6 +717,12 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
                         <span>Làm mới</span>
                       </button>
                     </div>
+
+                    {isRecording && (
+                      <p className="text-xs font-semibold text-[#C81E42] dark:text-[#FF9BB3]">
+                        Đang ghi âm — hãy đọc hết trọn vẹn cả câu theo tốc độ tự nhiên rồi bấm &ldquo;Dừng ghi âm &amp; Chấm điểm&rdquo; khi bạn nói xong.
+                      </p>
+                    )}
 
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#322C4A] dark:text-[#D6D0F0] cursor-pointer select-none">
                       <input
@@ -879,9 +844,121 @@ export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
                       <span>Đánh dấu đã luyện chuẩn (+15 XP)</span>
                     </button>
                   </div>
-                </div>
-              </section>
             </div>
+        </section>
+      </div>
+    </div>
+  );
+};
+
+export const ShadowingStudioView: React.FC<ShadowingStudioViewProps> = ({
+  progress,
+  initialLevel,
+  initialTopicId,
+  onBack,
+  onToggleMute,
+  onCompleteDrill,
+}) => {
+  const activeThemeId = progress.theme === 'night_study' ? 'night_study' : 'game_lobby';
+  const theme = GAME_THEMES[activeThemeId];
+  const highestUnlocked = getHighestUnlockedLevel(progress.unlockedLevels);
+  const [selectedLevel, setSelectedLevel] = useState<LevelId>(() => {
+    if (initialLevel && progress.unlockedLevels.includes(initialLevel)) {
+      return initialLevel;
+    }
+    return highestUnlocked;
+  });
+  const masteredIds = useMemo(
+    () => new Set(progress.shadowedPhraseIds ?? []),
+    [progress.shadowedPhraseIds]
+  );
+
+  return (
+    <div className={`min-h-[100dvh] ${theme.canvasBg} flex flex-col transition-colors duration-200 pb-10 pb-safe`}>
+      <header className={`${theme.headerBg} px-2.5 sm:px-8 py-2.5 sm:py-3 sticky top-0 z-30`}>
+        <div className="max-w-[1200px] mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.stopSpeech();
+                audioEngine.playTap();
+                onBack();
+              }}
+              aria-label="Quay lại"
+              className="btn-game-3d h-10 w-10 rounded-full bg-[#3A356E] hover:bg-[#494387] border-2 border-[#181424] shadow-[0_2px_0_#181424] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <CartoonArrowIcon direction="left" className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-[#52E09A] uppercase tracking-wider truncate">
+                Speaking · Luyện Đọc &amp; Phát Âm
+              </div>
+              <h1 className="font-cartoon text-sm sm:text-xl font-bold text-white text-cartoon-crisp truncate">
+                PHÒNG SHADOWING
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="px-3 py-1.5 rounded-xl bg-[#221E43] border-2 border-[#181424] text-xs font-mono-num font-bold text-white whitespace-nowrap">
+              Đã thuộc: <span className="text-[#52E09A]">{masteredIds.size}/{SHADOWING_DRILLS.length}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={progress.soundMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+              className={`h-10 w-10 rounded-xl ${theme.btnSecondary} flex items-center justify-center shrink-0 cursor-pointer`}
+            >
+              {progress.soundMuted ? (
+                <VolumeX className="w-4 h-4 text-[#787196] dark:text-[#ACA6CF]" />
+              ) : (
+                <Volume2 className={`w-4 h-4 ${theme.accentText}`} />
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 px-3 sm:px-8 pt-4 sm:pt-6">
+        <div className="max-w-[1200px] mx-auto">
+          <div className={`relative rounded-[24px] sm:rounded-[30px] bg-journal-paper ${theme.journalShellBorder} p-4 sm:p-6 lg:p-7 space-y-5`}>
+            <JournalCornerVines />
+            <div className="relative z-10 grid grid-cols-5 gap-1.5 sm:gap-2.5">
+              {LEVELS.map((lvl) => {
+                const unlocked = progress.unlockedLevels.includes(lvl.id);
+                const active = selectedLevel === lvl.id;
+                return (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    disabled={!unlocked}
+                    onClick={() => {
+                      if (!unlocked) return;
+                      audioEngine.playTap();
+                      setSelectedLevel(lvl.id);
+                    }}
+                    className={`p-2 sm:p-3 rounded-2xl border-[3px] text-left flex items-center justify-between gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      active
+                        ? 'bg-[#45D68E] text-[#112A1E] border-[#181424] shadow-[0_4px_0_#181424]'
+                        : 'journal-inner-card'
+                    }`}
+                  >
+                    <span className="font-mono-num text-xs sm:text-sm font-bold">{lvl.id}</span>
+                    {!unlocked && <Lock className="w-3.5 h-3.5" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <ShadowingWorkspace
+              progress={progress}
+              selectedLevel={selectedLevel}
+              initialTopicId={initialTopicId}
+              onCompleteDrill={onCompleteDrill}
+              onSelectLevel={setSelectedLevel}
+            />
           </div>
         </div>
       </main>

@@ -7,13 +7,20 @@ import {
   LogIn,
   LogOut,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
+import { getOtterCharacter } from '../data/otterCharacters';
+import { OtterCharacterId } from '../types/game';
 import { CloudSyncStatus } from '../utils/cloudProgress';
 import { audioEngine } from '../utils/audioEngine';
+import { OtterFaceAvatar } from './LobbyMascots';
 
 export interface CloudAccountViewModel {
   uid: string;
   displayName: string;
+  learnerName?: string;
+  otterCharacterId?: OtterCharacterId | '';
+  onboardingCompleted?: boolean;
   photoUrl: string;
   email: string;
   syncStatus: CloudSyncStatus;
@@ -24,31 +31,40 @@ interface CloudAccountButtonProps {
   account: CloudAccountViewModel | null;
   authReady: boolean;
   isSigningIn: boolean;
+  isResettingData?: boolean;
   isDark?: boolean;
   compact?: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
   onSyncNow?: () => void;
+  onResetAllData?: () => void;
 }
 
 export const CloudAccountButton: React.FC<CloudAccountButtonProps> = ({
   account,
   authReady,
   isSigningIn,
+  isResettingData = false,
   isDark = false,
   compact = false,
   onSignIn,
   onSignOut,
   onSyncNow,
+  onResetAllData,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen) {
+      setConfirmingReset(false);
+      return;
+    }
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
+        setConfirmingReset(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -94,8 +110,11 @@ export const CloudAccountButton: React.FC<CloudAccountButtonProps> = ({
     );
   }
 
-  const firstName = account.displayName.split(' ')[0] || account.displayName;
-  const initial = (account.displayName || 'U').charAt(0).toUpperCase();
+  const effectiveName = (account.learnerName || account.displayName || 'Học viên').trim();
+  const firstName = effectiveName.split(' ')[0] || effectiveName;
+  const initial = effectiveName.charAt(0).toUpperCase() || 'U';
+  const hasOtterAvatar = Boolean(account.otterCharacterId);
+  const otterChar = hasOtterAvatar ? getOtterCharacter(account.otterCharacterId) : null;
 
   return (
     <div ref={containerRef} className="relative">
@@ -109,10 +128,14 @@ export const CloudAccountButton: React.FC<CloudAccountButtonProps> = ({
         aria-label="Tài khoản lưu trữ đám mây"
         className={`btn-game-3d min-h-[40px] px-2 sm:px-2.5 rounded-xl border-[2.5px] flex items-center gap-2 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${btnSurface}`}
       >
-        {account.photoUrl ? (
+        {hasOtterAvatar ? (
+          <span className="w-6 h-6 rounded-full bg-[#ECE8FA] border border-[#181424] flex items-center justify-center overflow-hidden shrink-0">
+            <OtterFaceAvatar characterId={account.otterCharacterId} className="w-6 h-6" />
+          </span>
+        ) : account.photoUrl ? (
           <img
             src={account.photoUrl}
-            alt={account.displayName}
+            alt={effectiveName}
             referrerPolicy="no-referrer"
             className="w-6 h-6 rounded-full border border-[#181424] object-cover shrink-0"
           />
@@ -122,7 +145,7 @@ export const CloudAccountButton: React.FC<CloudAccountButtonProps> = ({
           </span>
         )}
 
-        <span className="hidden sm:inline max-w-[96px] truncate">{firstName}</span>
+        <span className="hidden sm:inline max-w-[104px] truncate">{firstName}</span>
 
         {account.syncStatus === 'syncing' ? (
           <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#FFCA58] shrink-0" />
@@ -142,10 +165,14 @@ export const CloudAccountButton: React.FC<CloudAccountButtonProps> = ({
           }`}
         >
           <div className="flex items-center gap-2.5">
-            {account.photoUrl ? (
+            {hasOtterAvatar ? (
+              <span className="w-10 h-10 rounded-full bg-[#ECE8FA] border-2 border-[#181424] flex items-center justify-center overflow-hidden shrink-0">
+                <OtterFaceAvatar characterId={account.otterCharacterId} className="w-9 h-9" />
+              </span>
+            ) : account.photoUrl ? (
               <img
                 src={account.photoUrl}
-                alt={account.displayName}
+                alt={effectiveName}
                 referrerPolicy="no-referrer"
                 className="w-9 h-9 rounded-full border-2 border-[#181424] object-cover shrink-0"
               />
@@ -156,8 +183,17 @@ export const CloudAccountButton: React.FC<CloudAccountButtonProps> = ({
             )}
             <div className="min-w-0">
               <div className="font-cartoon text-sm font-bold truncate">
-                {account.displayName}
+                {effectiveName}
               </div>
+              {otterChar && (
+                <div
+                  className={`text-[11px] font-bold truncate ${
+                    isDark ? 'text-[#52E09A]' : 'text-[#178A52]'
+                  }`}
+                >
+                  {otterChar.nickname} · {otterChar.nameVi}
+                </div>
+              )}
               {account.email && (
                 <div
                   className={`text-[11px] truncate ${
@@ -225,17 +261,92 @@ export const CloudAccountButton: React.FC<CloudAccountButtonProps> = ({
 
             <button
               type="button"
+              disabled={isResettingData}
               onClick={() => {
                 audioEngine.playTap();
                 setMenuOpen(false);
                 onSignOut();
               }}
-              className="btn-game-3d min-h-[36px] px-3 rounded-xl text-xs font-bold bg-[#F8D3DA] hover:bg-[#F5BFC9] text-[#6B1525] border-2 border-[#181424] flex items-center justify-center gap-1.5 cursor-pointer"
+              className="btn-game-3d min-h-[36px] px-3 rounded-xl text-xs font-bold bg-[#F8D3DA] hover:bg-[#F5BFC9] text-[#6B1525] border-2 border-[#181424] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Đăng xuất</span>
             </button>
           </div>
+
+          {onResetAllData && (
+            <div
+              className={`pt-2 border-t ${
+                isDark ? 'border-[#4E517A]/60' : 'border-[#181424]/15'
+              }`}
+            >
+              {!confirmingReset ? (
+                <button
+                  type="button"
+                  disabled={isResettingData}
+                  onClick={() => {
+                    audioEngine.playTap();
+                    setConfirmingReset(true);
+                  }}
+                  className={`w-full min-h-[34px] px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 ${
+                    isDark
+                      ? 'text-[#FF9AA8] hover:bg-[#4E2331]/70'
+                      : 'text-[#9E1C35] hover:bg-[#FCEBED]'
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Xóa dữ liệu &amp; học lại từ đầu</span>
+                </button>
+              ) : (
+                <div
+                  className={`rounded-xl p-2.5 space-y-2 border ${
+                    isDark
+                      ? 'bg-[#3C1E2A] border-[#D94E67]/50 text-[#FDEAF0]'
+                      : 'bg-[#FCEBED] border-[#D94E67]/50 text-[#6B1525]'
+                  }`}
+                >
+                  <p className="text-[11px] font-semibold leading-snug">
+                    Xóa toàn bộ tiến độ, nhân vật rái cá và đăng xuất để bắt đầu lại từ đầu?
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isResettingData}
+                      onClick={() => {
+                        audioEngine.playTap();
+                        setConfirmingReset(false);
+                      }}
+                      className={`flex-1 min-h-[32px] px-2 rounded-lg text-[11px] font-bold border cursor-pointer disabled:opacity-60 ${
+                        isDark
+                          ? 'bg-[#292B48] border-[#4E517A] text-[#F2EFFA]'
+                          : 'bg-white border-[#181424]/30 text-[#181424]'
+                      }`}
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isResettingData}
+                      onClick={() => {
+                        audioEngine.playTap();
+                        setMenuOpen(false);
+                        setConfirmingReset(false);
+                        onResetAllData();
+                      }}
+                      className="flex-1 min-h-[32px] px-2 rounded-lg text-[11px] font-bold bg-[#D94E67] hover:bg-[#C23B54] text-white border border-[#181424] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      {isResettingData ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3 h-3" />
+                      )}
+                      <span>Xóa hết</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

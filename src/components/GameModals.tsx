@@ -189,9 +189,11 @@ export const RoundSummaryView: React.FC<RoundSummaryViewProps> = ({
   const theme = GAME_THEMES[themeId ?? 'game_lobby'];
   const isPeriodic = result.config.mode === 'periodic_test';
   const missedQuestions = result.missedQuestions ?? [];
+  const isLevelExcellence = Boolean(result.levelLessonsMastered);
   const showWaxSeal =
     result.passed ||
     Boolean(result.newlyUnlockedLevel) ||
+    isLevelExcellence ||
     (result.config.isMistakeReview && result.scorePercent === 100);
 
   return (
@@ -221,7 +223,9 @@ export const RoundSummaryView: React.FC<RoundSummaryViewProps> = ({
           </div>
 
           <h1 className="font-cartoon text-2xl sm:text-3xl font-bold text-white text-cartoon-outline">
-            {result.config.isMistakeReview && result.scorePercent === 100
+            {isLevelExcellence
+              ? `Hoàn thành xuất sắc cấp độ ${result.config.levelId}!`
+              : result.config.isMistakeReview && result.scorePercent === 100
               ? 'Đã khắc phục 100% lỗi sai!'
               : isPeriodic
               ? result.passed
@@ -231,6 +235,15 @@ export const RoundSummaryView: React.FC<RoundSummaryViewProps> = ({
               ? 'Nhiệm vụ hoàn thành xuất sắc!'
               : 'Hoàn thành lượt luyện tập'}
           </h1>
+
+          {isLevelExcellence && !result.newlyUnlockedLevel && (
+            <div className="inline-flex items-center gap-2 text-sm text-[#FFCA58] font-bold pt-1">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                Bạn đã hoàn thành trọn vẹn toàn bộ bài học trong cấp độ {result.config.levelId}!
+              </span>
+            </div>
+          )}
 
           {result.newlyUnlockedLevel && (
             <div className="inline-flex items-center gap-2 text-sm text-[#52E09A] font-bold pt-1">
@@ -251,7 +264,9 @@ export const RoundSummaryView: React.FC<RoundSummaryViewProps> = ({
 
           {!isPeriodic && !result.passed && (
             <p className="text-xs sm:text-sm text-[#F8D3DA] font-semibold pt-1">
-              Cần đạt tối thiểu {result.config.passingScore ?? SKILL_PASS_PERCENT}% để hoàn thành kỹ năng này. Hãy ôn lại các câu chưa vững bên dưới nhé!
+              {result.endedByOutOfHearts
+                ? 'Phiên luyện tập tạm dừng khi hết Tim. Hãy ôn lại các câu chưa vững bên dưới hoặc lật lại bộ từ vựng rồi chinh phục lại nhé!'
+                : `Cần đạt tối thiểu ${result.config.passingScore ?? SKILL_PASS_PERCENT}% để hoàn thành kỹ năng này. Hãy ôn lại các câu chưa vững bên dưới nhé!`}
             </p>
           )}
 
@@ -259,10 +274,12 @@ export const RoundSummaryView: React.FC<RoundSummaryViewProps> = ({
             <div className="pt-2 flex justify-center">
               <div className="rounded-2xl bg-white dark:bg-[#292B48] border-[3px] border-[#181424] dark:border-[#4E517A] shadow-[0_4px_0_#181424] px-4 py-2">
                 <WaxSealBadge
-                  tone={isPeriodic || result.newlyUnlockedLevel ? 'gold' : 'sage'}
+                  tone={isPeriodic || result.newlyUnlockedLevel || isLevelExcellence ? 'gold' : 'sage'}
                   label={
                     result.newlyUnlockedLevel
                       ? `Dấu ấn Thăng cấp ${result.newlyUnlockedLevel}`
+                      : isLevelExcellence
+                      ? `Huy chương Toàn cấp ${result.config.levelId}`
                       : isPeriodic
                       ? `Chứng nhận Định kỳ ${result.config.levelId}`
                       : 'Dấu ấn Hoàn thành Xuất sắc'
@@ -308,6 +325,12 @@ export const RoundSummaryView: React.FC<RoundSummaryViewProps> = ({
             <div className="font-mono-num text-2xl font-bold mt-1">x{result.maxCombo}</div>
           </div>
         </div>
+
+        {result.xpPolicyLabelVi && (
+          <div className="rounded-xl bg-[#221E43]/85 border-2 border-[#4E517A] px-4 py-2.5 text-center text-xs sm:text-sm font-semibold text-[#FFCA58]">
+            {result.xpPolicyLabelVi}
+          </div>
+        )}
 
         <div className="rounded-2xl journal-inner-card p-5 space-y-3">
           <StorybookDividerTitle
@@ -448,7 +471,7 @@ export const RoundSummaryView: React.FC<RoundSummaryViewProps> = ({
               className="btn-game-3d w-full sm:w-auto min-h-[48px] px-5 rounded-2xl bg-[#FFCA58] hover:bg-[#FFD87A] text-[#181424] border-[3px] border-[#181424] shadow-[0_4px_0_#181424] font-cartoon font-bold text-sm flex items-center justify-center gap-2 sm:whitespace-nowrap cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span>Cửa hàng Vịt</span>
+              <span>Cửa hàng Rái cá</span>
             </button>
           )}
 

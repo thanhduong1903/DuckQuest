@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated OfficeQuest learner profile metadata (strictly owner-scoped, free of raw email PII in Firestore).",
+      "description": "Authenticated OfficeQuest learner profile metadata with immutable one-time otter character and learner name onboarding (strictly owner-scoped, free of raw email PII in Firestore).",
       "type": "object",
       "properties": {
         "uid": {
@@ -14,9 +14,30 @@
         },
         "displayName": {
           "type": "string",
-          "description": "Learner display name shown inside the study hub.",
+          "description": "Learner display name shown inside the study hub (locked to learnerName once onboarding completes).",
           "minLength": 1,
           "maxLength": 100
+        },
+        "learnerName": {
+          "type": "string",
+          "description": "Custom learner name entered once during initial onboarding (2-40 chars when completed, empty string before onboarding).",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "otterCharacterId": {
+          "type": "string",
+          "description": "Selected otter mascot character ID chosen once during initial onboarding.",
+          "enum": ["", "river_classic", "golden_honey", "mist_silver", "espresso_scholar"],
+          "maxLength": 32
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Terminal lock flag indicating whether the learner has completed one-time otter character & name selection."
+        },
+        "onboardingCompletedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set once when onboarding completes (absent while onboardingCompleted is false)."
         },
         "photoUrl": {
           "type": "string",
@@ -34,7 +55,16 @@
           "description": "Server timestamp when the profile was last updated."
         }
       },
-      "required": ["uid", "displayName", "photoUrl", "createdAt", "updatedAt"]
+      "required": [
+        "uid",
+        "displayName",
+        "learnerName",
+        "otterCharacterId",
+        "onboardingCompleted",
+        "photoUrl",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "LearnerProgress": {
       "title": "LearnerProgress",
@@ -98,6 +128,10 @@
           "type": "array",
           "description": "Recent up to 31 YYYY-MM-DD dates with completed activity."
         },
+        "studySecondsByDate": {
+          "type": "object",
+          "description": "Cumulative active study seconds mapped by YYYY-MM-DD local date (up to 365 recent days)."
+        },
         "dailyXp": {
           "type": "integer",
           "description": "XP accumulated on the current day."
@@ -109,6 +143,10 @@
         "dailyMissions": {
           "type": "object",
           "description": "Current day's mission progress snapshot."
+        },
+        "dailyAntiFarm": {
+          "type": "object",
+          "description": "Daily per-word and per-skill anti-farming ledger (dateIso, creditedVocabMasterIds, creditedSrsWordIds, reviewSkillCounts) preventing XP/coin and mission exploits."
         },
         "unlockedLevels": {
           "type": "array",
@@ -129,6 +167,37 @@
         "shadowedPhraseIds": {
           "type": "array",
           "description": "IDs of Shadowing drills practiced with passing accuracy."
+        },
+        "completedGrammarIds": {
+          "type": "array",
+          "description": "IDs of Office Grammar lessons completed with passing score (up to 100)."
+        },
+        "completedSkillStudioIds": {
+          "type": "array",
+          "description": "IDs of completed Reading, Listening, and Writing Studio labs (up to 120)."
+        },
+        "mistakeNotebook": {
+          "type": "array",
+          "description": "Up to 60 recent mistakes scheduled by Ebbinghaus forgetting-curve intervals."
+        },
+        "studyNotes": {
+          "type": "array",
+          "description": "Up to 100 personal learner study notes (vocab, grammar, phrases, tips) with optional pin and level tag."
+        },
+        "placementLevel": {
+          "type": "string",
+          "description": "Verified CEFR placement level (A1-C1) or empty string if not taken.",
+          "enum": ["", "A1", "A2", "B1", "B2", "C1"],
+          "maxLength": 8
+        },
+        "placementScorePercent": {
+          "type": "integer",
+          "description": "Most recent placement check score percentage (0-100)."
+        },
+        "placementCompletedIso": {
+          "type": "string",
+          "description": "ISO timestamp of most recent placement check or empty string.",
+          "maxLength": 40
         },
         "customVocabDecks": {
           "type": "array",
@@ -181,6 +250,7 @@
         "lastPlayedDate",
         "lastDailyResetDate",
         "completedDates",
+        "studySecondsByDate",
         "dailyXp",
         "dailyGoalXp",
         "dailyMissions",
@@ -189,6 +259,13 @@
         "moduleProgress",
         "masteredWordIds",
         "shadowedPhraseIds",
+        "completedGrammarIds",
+        "completedSkillStudioIds",
+        "mistakeNotebook",
+        "studyNotes",
+        "placementLevel",
+        "placementScorePercent",
+        "placementCompletedIso",
         "customVocabDecks",
         "vocabSrs",
         "vocabGameBestScores",

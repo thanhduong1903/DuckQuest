@@ -1,5 +1,6 @@
 import { OXFORD_3000_VOCAB } from '../data/oxford3000';
 import { TOPICS } from '../data/curriculum';
+import { READING_GLOSSARY_VOCAB } from '../data/skillsStudioData';
 import { CustomVocabDeck, VisualIconKey, VocabItem, VocabSrsEntry } from '../types/game';
 
 /**
@@ -20,7 +21,7 @@ export function getAllCurriculumVocab(): VocabItem[] {
 }
 
 /**
- * Flatten all vocabulary across A1-C1 curriculum, Oxford 3000, and custom decks.
+ * Flatten all vocabulary across A1-C1 curriculum, Oxford 3000, Reading Studio, and custom decks.
  */
 export function getAllKnownVocab(customDecks: CustomVocabDeck[] = []): VocabItem[] {
   const seen = new Set<string>();
@@ -33,6 +34,7 @@ export function getAllKnownVocab(customDecks: CustomVocabDeck[] = []): VocabItem
   };
   TOPICS.forEach((t) => t.vocab.forEach(pushUnique));
   OXFORD_3000_VOCAB.forEach(pushUnique);
+  READING_GLOSSARY_VOCAB.forEach(pushUnique);
   customDecks.forEach((d) => d.vocab.forEach(pushUnique));
   return out;
 }

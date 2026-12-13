@@ -926,22 +926,53 @@ const MemoryMatchGame: React.FC<{
           const isOpen = isMatched || flippedUids.includes(card.uid);
 
           return (
-            <motion.button
-              key={card.uid}
-              type="button"
-              whileHover={!isOpen ? { y: -3 } : undefined}
-              whileTap={!isOpen ? { scale: 0.96 } : undefined}
-              onClick={() => handleFlip(card)}
-              className={`min-h-[120px] sm:min-h-[132px] rounded-2xl border-[3px] border-[#181424] dark:border-[#4E517A] p-3 flex flex-col items-center justify-center text-center gap-1.5 transition-all cursor-pointer ${
-                isMatched
-                  ? `${theme.mintBand} shadow-[0_2px_0_#181424]`
-                  : isOpen
-                  ? 'bg-white dark:bg-[#292B48] shadow-[0_4px_0_#181424] dark:shadow-[0_4px_0_#0D0C18]'
-                  : 'bg-[#F6F1E5] dark:bg-[#323456] hover:bg-white dark:hover:bg-[#3C3F66] shadow-[0_4px_0_#181424] dark:shadow-[0_4px_0_#0D0C18]'
-              }`}
-            >
-              {isOpen ? (
-                <>
+            <div key={card.uid} className="perspective-1400">
+              <motion.button
+                type="button"
+                initial={false}
+                animate={{
+                  rotateY: isOpen ? 180 : 0,
+                  scale: isMatched ? 0.98 : 1,
+                }}
+                whileHover={!isOpen ? { y: -3 } : undefined}
+                whileTap={!isOpen ? { scale: 0.96 } : undefined}
+                transition={{
+                  rotateY: {
+                    type: 'spring',
+                    stiffness: 230,
+                    damping: 22,
+                    mass: 0.85,
+                  },
+                  scale: { duration: 0.18 },
+                  y: { duration: 0.16 },
+                }}
+                onClick={() => handleFlip(card)}
+                className="relative w-full min-h-[120px] sm:min-h-[132px] grid cursor-pointer select-none flip-card-3d"
+              >
+                {/* FRONT COVER (Unflipped) */}
+                <div className="flip-face-front col-start-1 row-start-1 rounded-2xl border-[3px] border-[#181424] dark:border-[#4E517A] p-3 flex flex-col items-center justify-center text-center gap-1.5 bg-[#F6F1E5] dark:bg-[#323456] hover:bg-white dark:hover:bg-[#3C3F66] shadow-[0_4px_0_#181424] dark:shadow-[0_4px_0_#0D0C18]">
+                  <div className="flex flex-col items-center gap-1 text-[#554F73] dark:text-[#D6D0F0]">
+                    <SparkleStarIcon className="w-6 h-6" />
+                    <span className="font-cartoon text-xs font-bold text-[#181424] dark:text-[#F2EFFA]">
+                      Chạm lật
+                    </span>
+                  </div>
+                </div>
+
+                {/* BACK FACE (Revealed Word / Meaning) */}
+                <div
+                  className={`flip-face-back col-start-1 row-start-1 relative overflow-hidden rounded-2xl border-[3px] border-[#181424] dark:border-[#4E517A] p-3 flex flex-col items-center justify-center text-center gap-1.5 ${
+                    isMatched
+                      ? `${theme.mintBand} shadow-[0_2px_0_#181424]`
+                      : 'bg-white dark:bg-[#292B48] shadow-[0_4px_0_#181424] dark:shadow-[0_4px_0_#0D0C18]'
+                  }`}
+                >
+                  {isOpen && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/40 dark:via-white/12 to-transparent animate-flip-sheen"
+                    />
+                  )}
                   <span
                     className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border-2 border-[#181424] ${
                       card.kind === 'word' ? 'bg-[#FFCA58]' : 'bg-[#CFC8F3]'
@@ -955,16 +986,9 @@ const MemoryMatchGame: React.FC<{
                   <div className={`font-mono-num text-[11px] break-all w-full ${isMatched ? 'text-[#112A1E]/85' : 'text-[#554F73] dark:text-[#ACA6CF]'}`}>
                     {card.sub}
                   </div>
-                </>
-              ) : (
-                <div className="flex flex-col items-center gap-1 text-[#554F73] dark:text-[#D6D0F0]">
-                  <SparkleStarIcon className="w-6 h-6" />
-                  <span className="font-cartoon text-xs font-bold text-[#181424] dark:text-[#F2EFFA]">
-                    Chạm lật
-                  </span>
                 </div>
-              )}
-            </motion.button>
+              </motion.button>
+            </div>
           );
         })}
       </div>
@@ -1108,6 +1132,49 @@ const WordScrambleGame: React.FC<{
     }
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (status !== 'playing') {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleNext();
+        }
+        return;
+      }
+      if (e.key === 'Backspace') {
+        const lastFilledIdx = [...placedSlots].reduce(
+          (acc, slot, i) => (slot !== null ? i : acc),
+          -1
+        );
+        if (lastFilledIdx >= 0) {
+          e.preventDefault();
+          handleReturnSlot(lastFilledIdx);
+        }
+        return;
+      }
+      if (e.key.length === 1 && /^[a-zA-Z]$/.test(e.key)) {
+        const upper = e.key.toUpperCase();
+        const tile = bankTiles.find((t) => t.ch.toUpperCase() === upper);
+        if (tile) {
+          e.preventDefault();
+          handlePickTile(tile);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   // Render slots grouped by word spaces
   let globalSlotOffset = 0;
 
@@ -1230,10 +1297,10 @@ const WordScrambleGame: React.FC<{
         </div>
       )}
 
-      {/* Feedback & Next */}
+      {/* Feedback & Next (Sticky Bottom Dock) */}
       {status !== 'playing' && (
         <div
-          className={`rounded-2xl border-[3px] border-[#181424] shadow-[0_4px_0_#181424] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          className={`sticky bottom-3 z-20 rounded-2xl border-[3px] border-[#181424] shadow-[0_6px_20px_rgba(12,10,24,0.34)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
             status === 'correct' ? theme.mintBand : theme.pinkBand
           }`}
         >
@@ -1657,6 +1724,32 @@ const BossFightGame: React.FC<{
     }, 950);
   };
 
+  useEffect(() => {
+    if (chosenIdx !== null) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const digit = Number(e.key);
+      if (digit >= 1 && digit <= question.options.length) {
+        e.preventDefault();
+        handleAnswer(digit - 1);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        audioEngine.speakEnglish(question.item.word, 1.0);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   return (
     <div className="max-w-2xl mx-auto space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1757,9 +1850,12 @@ const BossFightGame: React.FC<{
                 type="button"
                 disabled={chosenIdx !== null}
                 onClick={() => handleAnswer(idx)}
-                className={`min-h-[48px] px-3.5 py-2.5 rounded-xl text-left text-sm font-semibold leading-snug break-words transition-colors cursor-pointer disabled:cursor-default ${cls}`}
+                className={`min-h-[48px] px-3.5 py-2.5 rounded-xl text-left text-sm font-semibold leading-snug break-words flex items-center gap-2.5 transition-colors cursor-pointer disabled:cursor-default ${cls}`}
               >
-                {opt}
+                <span className="w-6 h-6 rounded-md bg-[#EAE5F5] dark:bg-[#191A2E] text-[#181424] dark:text-[#FFCA58] border-2 border-[#181424] font-mono-num text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                  {String.fromCharCode(65 + idx)}
+                </span>
+                <span className="flex-1">{opt}</span>
               </button>
             );
           })}

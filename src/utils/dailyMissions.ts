@@ -102,12 +102,20 @@ function hashDateSeed(dateIso: string): number {
   return h >>> 0;
 }
 
+export interface DailyMissionOptions {
+  allowPeriodicTest?: boolean;
+}
+
 export function generateDailyMissionsForDate(
   dateIso: string,
-  currentDailyXp: number = 0
+  currentDailyXp: number = 0,
+  options?: DailyMissionOptions
 ): DailyMissionState {
+  const allowPeriodicTest = options?.allowPeriodicTest ?? false;
   let seed = hashDateSeed(dateIso);
-  const pool = [...MISSION_POOL];
+  const pool = MISSION_POOL.filter(
+    (item) => allowPeriodicTest || item.category !== 'periodic_test'
+  );
 
   // Deterministic Fisher-Yates shuffle seeded by dateIso
   for (let i = pool.length - 1; i > 0; i--) {
@@ -159,17 +167,50 @@ export function generateDailyMissionsForDate(
 export function ensureTodayDailyMissions(
   existing: DailyMissionState | undefined,
   todayIso: string,
-  currentDailyXp: number
+  currentDailyXp: number,
+  options?: DailyMissionOptions
 ): DailyMissionState {
+  const allowPeriodicTest = options?.allowPeriodicTest ?? false;
   if (
     existing &&
     existing.dateIso === todayIso &&
     Array.isArray(existing.missions) &&
     existing.missions.length === 3
   ) {
-    return existing;
+    // If learner already got an unstarted periodic_test mission before unlocking any stage exam, swap it out cleanly
+    const hasBlockedPeriodic =
+      !allowPeriodicTest &&
+      existing.missions.some(
+        (m) => m.category === 'periodic_test' && m.progress === 0 && !m.claimed
+      );
+    if (!hasBlockedPeriodic) {
+      return existing;
+    }
+
+    const freshFallback = generateDailyMissionsForDate(todayIso, currentDailyXp, {
+      allowPeriodicTest: false,
+    }).missions;
+    const usedIds = new Set(
+      existing.missions
+        .filter((m) => m.category !== 'periodic_test')
+        .map((m) => m.id)
+    );
+    const replacement =
+      freshFallback.find((m) => !usedIds.has(m.id)) ??
+      freshFallback[0];
+
+    return {
+      dateIso: todayIso,
+      missions: existing.missions.map((m) =>
+        m.category === 'periodic_test' && m.progress === 0 && !m.claimed && replacement
+          ? replacement
+          : m
+      ),
+    };
   }
-  return generateDailyMissionsForDate(todayIso, currentDailyXp);
+  return generateDailyMissionsForDate(todayIso, currentDailyXp, {
+    allowPeriodicTest,
+  });
 }
 
 export function updateDailyMissionsOnSession(

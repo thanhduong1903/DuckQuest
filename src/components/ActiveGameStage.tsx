@@ -9,20 +9,23 @@ import {
   HelpCircle,
   Info,
   Mic,
-  MicOff,
   Play,
   RotateCcw,
+  Square,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   ActiveSessionConfig,
   GameThemeId,
   GlossaryTerm,
+  MistakeRecord,
   QuestionItem,
   SessionResult,
   SkillType,
+  VocabItem,
 } from '../types/game';
 import { SKILL_META } from '../data/curriculum';
 import {
@@ -52,10 +55,27 @@ interface ActiveGameStageProps {
   themeId: GameThemeId;
   soundMuted: boolean;
   isPaused: boolean;
+  mistakeNotebook?: MistakeRecord[];
+  topicVocab?: VocabItem[];
   onToggleMute: () => void;
   onPause: () => void;
+  onResolveRecoveryMistake?: (mistakeId: string, correct: boolean) => void;
+  onOpenVocabReview?: () => void;
   onComplete: (result: SessionResult) => void;
 }
+
+interface HeartRecoveryChallenge {
+  id: string;
+  sourceLabelVi: string;
+  promptVi: string;
+  questionEn?: string;
+  options: string[];
+  correctIndex: number;
+  explanationVi: string;
+  mistakeId?: string;
+}
+
+const MAX_HEART_RECOVERIES_PER_SESSION = 2;
 
 interface FloatingPopup {
   id: number;
@@ -123,8 +143,12 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
   themeId,
   soundMuted,
   isPaused,
+  mistakeNotebook = [],
+  topicVocab = [],
   onToggleMute,
   onPause,
+  onResolveRecoveryMistake,
+  onOpenVocabReview,
   onComplete,
 }) => {
   const theme = GAME_THEMES[themeId ?? 'game_lobby'];
@@ -134,12 +158,39 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
   const [hearts, setHearts] = useState(maxHearts);
+  const [heartRecoveriesUsed, setHeartRecoveriesUsed] = useState(0);
+  const [recoveryModalOpen, setRecoveryModalOpen] = useState(false);
+  const [recoveryChallenge, setRecoveryChallenge] = useState<HeartRecoveryChallenge | null>(null);
+  const [recoverySelectedIdx, setRecoverySelectedIdx] = useState<number | null>(null);
+  const [recoveryOutcome, setRecoveryOutcome] = useState<'pending' | 'passed' | 'failed' | 'exhausted'>('pending');
   const [sessionXp, setSessionXp] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [remainingSec, setRemainingSec] = useState(config.timeLimitSec ?? 0);
   const [showInfoTip, setShowInfoTip] = useState(false);
   const [sceneImgError, setSceneImgError] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('officequest_auto_advance') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [holdAutoAdvance, setHoldAutoAdvance] = useState(false);
+
+  const toggleAutoAdvance = useCallback(() => {
+    audioEngine.playTap();
+    setAutoAdvance((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('officequest_auto_advance', next ? '1' : '0');
+      } catch {
+        // Ignore storage quota issues
+      }
+      return next;
+    });
+    setHoldAutoAdvance(false);
+  }, []);
 
   useEffect(() => {
     setSceneImgError(false);
@@ -154,15 +205,23 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
 
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [dictationFilled, setDictationFilled] = useState<(string | null)[]>([]);
+  const [dictationFreeType, setDictationFreeType] = useState(false);
+  const [dictationTyped, setDictationTyped] = useState<string[]>([]);
   const [availableTiles, setAvailableTiles] = useState<{ id: number; text: string }[]>([]);
   const [placedTiles, setPlacedTiles] = useState<{ id: number; text: string }[]>([]);
+  const [writingFreeType, setWritingFreeType] = useState(false);
+  const [writingTyped, setWritingTyped] = useState('');
+  const [listeningSpeed, setListeningSpeed] = useState<number>(1.0);
   const [isSpeakingAudio, setIsSpeakingAudio] = useState(false);
   const [activeGlossary, setActiveGlossary] = useState<GlossaryTerm | null>(null);
 
   const recController = useMemo(() => createSpeechRecognition(), []);
   const voiceRecorder = useMemo(() => createVoiceRecorder(), []);
   const [isRecording, setIsRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
   const [liveTranscript, setLiveTranscript] = useState('');
+  const liveTranscriptRef = useRef('');
+  const manualStopRef = useRef(false);
   const [speechResult, setSpeechResult] = useState<SpeechEvalResult | null>(null);
   const [recordedSpeechUrl, setRecordedSpeechUrl] = useState<string | null>(null);
   const [isPlayingSelfSpeech, setIsPlayingSelfSpeech] = useState(false);
@@ -171,6 +230,18 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
   const [guidedSpeakingMode, setGuidedSpeakingMode] = useState(!recController.supported);
   const selfAudioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
+  useEffect(() => {
+    if (!isRecording) {
+      setRecordingSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setRecordingSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isRecording]);
+
+  const writingMatchChimePlayedRef = useRef<boolean>(false);
   const scoredQuestionsRef = useRef<Set<number>>(new Set());
   const missedQuestionsRef = useRef<QuestionItem[]>([]);
   const breakdownRef = useRef<Record<SkillType, { correct: number; total: number }>>({
@@ -188,8 +259,11 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
       setSubmitted(false);
       setIsCorrect(false);
       setShakeTrigger(false);
+      setHoldAutoAdvance(false);
       setSelectedOption(null);
       setActiveGlossary(null);
+      liveTranscriptRef.current = '';
+      manualStopRef.current = true;
       setLiveTranscript('');
       setSpeechResult(null);
       setSpeechProgressRatio(0);
@@ -205,23 +279,29 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
       voiceRecorder.cancel();
       setMicErrorMsg(null);
       setIsRecording(false);
+      setRecordingSec(0);
       setGuidedSpeakingMode(!recController.supported);
       audioEngine.stopSpeech();
 
       if (q.kind === 'listening_dictation' && q.dictationBlanks) {
         setDictationFilled(q.dictationBlanks.map(() => null));
+        setDictationTyped(q.dictationBlanks.map(() => ''));
       } else {
         setDictationFilled([]);
+        setDictationTyped([]);
       }
 
       if (q.kind === 'writing_forge' && q.wordTiles) {
         const shuffled = shuffleWords(q.wordTiles, q.id);
         setAvailableTiles(shuffled.map((text, idx) => ({ id: idx, text })));
         setPlacedTiles([]);
+        setWritingTyped('');
       } else {
         setAvailableTiles([]);
         setPlacedTiles([]);
+        setWritingTyped('');
       }
+      writingMatchChimePlayedRef.current = false;
     },
     [recController.supported, voiceRecorder]
   );
@@ -268,8 +348,132 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
     }, 880);
   }, []);
 
+  const hasFinishedRef = useRef(false);
+  const latestScoreRef = useRef({
+    correctCount,
+    sessionXp,
+    maxCombo,
+    elapsedSec,
+  });
+  latestScoreRef.current = { correctCount, sessionXp, maxCombo, elapsedSec };
+
+  const buildHeartRecoveryChallenge = useCallback(
+    (attemptNumber: number): HeartRecoveryChallenge | null => {
+      // Pool of plausible distractors from current session & topic vocab
+      const distractorAnswers: string[] = [];
+      for (const q of config.questions) {
+        if (q.options) {
+          for (const opt of q.options) {
+            if (opt && !distractorAnswers.includes(opt)) distractorAnswers.push(opt);
+          }
+        }
+        if (q.targetSentence && !distractorAnswers.includes(q.targetSentence)) {
+          distractorAnswers.push(q.targetSentence);
+        }
+      }
+      for (const v of topicVocab) {
+        if (v.meaningVi && !distractorAnswers.includes(v.meaningVi)) {
+          distractorAnswers.push(v.meaningVi);
+        }
+      }
+
+      // 1. Prefer unresolved mistake from Mistake Notebook
+      const unresolved = mistakeNotebook.filter(
+        (m) => m.masteredStreak < 2 && m.answerText.trim().length > 0
+      );
+      if (unresolved.length > 0) {
+        const picked = unresolved[attemptNumber % unresolved.length];
+        const otherAnswers = [
+          ...mistakeNotebook
+            .filter((m) => m.id !== picked.id && m.answerText.trim() !== picked.answerText.trim())
+            .map((m) => m.answerText.trim()),
+          ...distractorAnswers.filter(
+            (d) => d.trim().toLowerCase() !== picked.answerText.trim().toLowerCase()
+          ),
+        ];
+        const uniqueDistractors = Array.from(new Set(otherAnswers)).slice(0, 3);
+        if (uniqueDistractors.length >= 2) {
+          const rawOpts = [picked.answerText.trim(), ...uniqueDistractors];
+          const shuffled = shuffleWords(rawOpts, `rec_m_${picked.id}_${attemptNumber}`);
+          return {
+            id: `rec_mistake_${picked.id}_${attemptNumber}`,
+            sourceLabelVi: `Ôn lỗi sai · ${SKILL_META[picked.skill].shortVi}`,
+            promptVi: picked.promptVi,
+            questionEn: picked.questionEn,
+            options: shuffled,
+            correctIndex: shuffled.indexOf(picked.answerText.trim()),
+            explanationVi: picked.explanationVi,
+            mistakeId: picked.id,
+          };
+        }
+      }
+
+      // 2. Fallback to a missed MCQ question from this session
+      const missedMcq = missedQuestionsRef.current.find(
+        (q) => q.options && q.options.length >= 2 && typeof q.correctIndex === 'number'
+      );
+      if (missedMcq && missedMcq.options && typeof missedMcq.correctIndex === 'number') {
+        return {
+          id: `rec_missed_${missedMcq.id}_${attemptNumber}`,
+          sourceLabelVi: 'Ôn ngay câu vừa nhầm',
+          promptVi: missedMcq.promptVi,
+          questionEn: missedMcq.questionEn,
+          options: missedMcq.options,
+          correctIndex: missedMcq.correctIndex,
+          explanationVi: missedMcq.explanationVi,
+        };
+      }
+
+      // 3. Fallback to Topic Vocabulary meaning quiz
+      if (topicVocab.length >= 3) {
+        const target = topicVocab[attemptNumber % topicVocab.length];
+        const wrongMeanings = topicVocab
+          .filter((v) => v.id !== target.id && v.meaningVi !== target.meaningVi)
+          .slice(0, 3)
+          .map((v) => v.meaningVi);
+        const rawOpts = [target.meaningVi, ...wrongMeanings];
+        const shuffled = shuffleWords(rawOpts, `rec_v_${target.id}_${attemptNumber}`);
+        return {
+          id: `rec_vocab_${target.id}_${attemptNumber}`,
+          sourceLabelVi: 'Ôn từ vựng chủ đề',
+          promptVi: `Chọn nghĩa tiếng Việt đúng của từ "${target.word}" (${target.partOfSpeech}):`,
+          questionEn: target.exampleEn,
+          options: shuffled,
+          correctIndex: shuffled.indexOf(target.meaningVi),
+          explanationVi: `"${target.word}" (${target.ipa}) có nghĩa là: ${target.meaningVi}.`,
+        };
+      }
+
+      // 4. Last resort: reuse any MCQ from current session
+      const anyMcq = config.questions.find(
+        (q) => q.options && q.options.length >= 2 && typeof q.correctIndex === 'number'
+      );
+      if (anyMcq && anyMcq.options && typeof anyMcq.correctIndex === 'number') {
+        return {
+          id: `rec_q_${anyMcq.id}_${attemptNumber}`,
+          sourceLabelVi: 'Thử thách hồi Tim',
+          promptVi: anyMcq.promptVi,
+          questionEn: anyMcq.questionEn,
+          options: anyMcq.options,
+          correctIndex: anyMcq.correctIndex,
+          explanationVi: anyMcq.explanationVi,
+        };
+      }
+
+      return null;
+    },
+    [config.questions, mistakeNotebook, topicVocab]
+  );
+
   const finishSession = useCallback(
-    (finalCorrect: number, finalXp: number, finalMaxCombo: number) => {
+    (
+      finalCorrect: number,
+      finalXp: number,
+      finalMaxCombo: number,
+      extra?: { endedByOutOfHearts?: boolean }
+    ) => {
+      if (hasFinishedRef.current) return;
+      hasFinishedRef.current = true;
       recController.stop();
       audioEngine.stopSpeech();
       const totalCount = config.questions.length;
@@ -277,10 +481,40 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
         totalCount > 0 ? Math.round((finalCorrect / totalCount) * 100) : 0;
       const passingScore = config.passingScore ?? SKILL_PASS_PERCENT;
 
+      // For periodic exams, every planned question per skill counts in the denominator
+      // (so unanswered questions on timeout correctly reflect 0% and fail the 50% skill floor).
+      const finalBreakdown: Record<SkillType, { correct: number; total: number }> = {
+        vocabulary: { ...breakdownRef.current.vocabulary },
+        listening: { ...breakdownRef.current.listening },
+        speaking: { ...breakdownRef.current.speaking },
+        reading: { ...breakdownRef.current.reading },
+        writing: { ...breakdownRef.current.writing },
+      };
+      if (config.mode === 'periodic_test') {
+        const plannedTotals: Record<SkillType, number> = {
+          vocabulary: 0,
+          listening: 0,
+          speaking: 0,
+          reading: 0,
+          writing: 0,
+        };
+        for (const q of config.questions) {
+          plannedTotals[q.skill] += 1;
+        }
+        (['vocabulary', 'listening', 'speaking', 'reading', 'writing'] as SkillType[]).forEach(
+          (sk) => {
+            finalBreakdown[sk] = {
+              correct: breakdownRef.current[sk].correct,
+              total: Math.max(breakdownRef.current[sk].total, plannedTotals[sk]),
+            };
+          }
+        );
+      }
+
       const weakExamSkills =
         config.mode === 'periodic_test'
           ? EXAM_FOUR_SKILLS.filter((sk) => {
-              const stat = breakdownRef.current[sk];
+              const stat = finalBreakdown[sk];
               return (
                 stat &&
                 stat.total > 0 &&
@@ -303,26 +537,26 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
         scorePercent,
         xpEarned: finalXp,
         maxCombo: finalMaxCombo,
-        durationSec: elapsedSec,
+        durationSec: latestScoreRef.current.elapsedSec,
         passed,
         failedSkillFloor,
         weakExamSkills,
-        skillBreakdown: breakdownRef.current,
+        skillBreakdown: finalBreakdown,
         missedQuestions: [...missedQuestionsRef.current],
+        heartRecoveriesUsed,
+        endedByOutOfHearts: Boolean(extra?.endedByOutOfHearts),
       });
     },
-    [config, elapsedSec, onComplete, recController]
+    [config, onComplete, recController, heartRecoveriesUsed]
   );
 
   useEffect(() => {
-    if (isPaused) return;
+    if (isPaused || recoveryModalOpen) return;
     const timer = window.setInterval(() => {
       setElapsedSec((prev) => prev + 1);
       if (config.mode === 'periodic_test' && config.timeLimitSec) {
         setRemainingSec((prev) => {
           if (prev <= 1) {
-            window.clearInterval(timer);
-            finishSession(correctCount, sessionXp, maxCombo);
             return 0;
           }
           if (prev <= 11) {
@@ -333,12 +567,30 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isPaused, config.mode, config.timeLimitSec, correctCount, sessionXp, maxCombo, finishSession]);
+  }, [isPaused, recoveryModalOpen, config.mode, config.timeLimitSec]);
+
+  useEffect(() => {
+    if (
+      config.mode === 'periodic_test' &&
+      config.timeLimitSec &&
+      remainingSec === 0 &&
+      !hasFinishedRef.current
+    ) {
+      const snap = latestScoreRef.current;
+      finishSession(snap.correctCount, snap.sessionXp, snap.maxCombo);
+    }
+  }, [config.mode, config.timeLimitSec, remainingSec, finishSession]);
 
   const recordOutcome = useCallback(
     (correct: boolean) => {
       setSubmitted(true);
       setIsCorrect(correct);
+
+      const isMcqQuestion =
+        currentQuestion.kind === 'mcq' ||
+        currentQuestion.kind === 'listening_mcq' ||
+        currentQuestion.kind === 'reading_memo';
+      const isWritingQuestion = currentQuestion.kind === 'writing_forge';
 
       const alreadyScored = scoredQuestionsRef.current.has(qIndex);
       if (!alreadyScored) {
@@ -355,29 +607,104 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
           setMaxCombo(nextMax);
           setCorrectCount((c) => c + 1);
           setSessionXp((x) => x + gained);
-          audioEngine.playCorrect(nextCombo);
+          if (isMcqQuestion) {
+            audioEngine.playMcqCorrectSparkle(nextCombo);
+          } else if (isWritingQuestion) {
+            audioEngine.playWritingCorrectFanfare(nextCombo);
+          } else {
+            audioEngine.playCorrect(nextCombo);
+          }
           spawnCelebration(gained, nextCombo);
         } else {
           if (!missedQuestionsRef.current.some((q) => q.id === currentQuestion.id)) {
             missedQuestionsRef.current.push(currentQuestion);
           }
           setCombo(0);
-          setHearts((h) => Math.max(0, h - 1));
-          setSessionXp((x) => x + 5);
+          const nextHearts = Math.max(0, hearts - 1);
+          setHearts(nextHearts);
           setShakeTrigger(true);
           audioEngine.playWrong();
+
+          // In skill_practice, hitting 0 hearts triggers the interactive 1-question Heart Recovery Challenge
+          if (config.mode === 'skill_practice' && nextHearts === 0) {
+            if (heartRecoveriesUsed < MAX_HEART_RECOVERIES_PER_SESSION) {
+              const challenge = buildHeartRecoveryChallenge(heartRecoveriesUsed);
+              if (challenge) {
+                setRecoveryChallenge(challenge);
+                setRecoverySelectedIdx(null);
+                setRecoveryOutcome('pending');
+                setRecoveryModalOpen(true);
+              } else {
+                setRecoveryChallenge(null);
+                setRecoveryOutcome('exhausted');
+                setRecoveryModalOpen(true);
+              }
+            } else {
+              setRecoveryChallenge(null);
+              setRecoveryOutcome('exhausted');
+              setRecoveryModalOpen(true);
+            }
+          }
         }
       } else {
         if (correct) {
-          audioEngine.playCorrect(1);
+          if (isMcqQuestion) {
+            audioEngine.playMcqCorrectSparkle(1);
+          } else if (isWritingQuestion) {
+            audioEngine.playWritingCorrectFanfare(1);
+          } else {
+            audioEngine.playCorrect(1);
+          }
         } else {
           setShakeTrigger(true);
           audioEngine.playWrong();
         }
       }
     },
-    [qIndex, combo, currentQuestion, maxCombo, spawnCelebration]
+    [
+      qIndex,
+      combo,
+      currentQuestion,
+      maxCombo,
+      spawnCelebration,
+      hearts,
+      config.mode,
+      heartRecoveriesUsed,
+      buildHeartRecoveryChallenge,
+    ]
   );
+
+  const handleSelectRecoveryOption = (optIdx: number) => {
+    if (!recoveryChallenge || recoveryOutcome !== 'pending') return;
+    setRecoverySelectedIdx(optIdx);
+    const ok = optIdx === recoveryChallenge.correctIndex;
+    if (recoveryChallenge.mistakeId && onResolveRecoveryMistake) {
+      onResolveRecoveryMistake(recoveryChallenge.mistakeId, ok);
+    }
+    if (ok) {
+      audioEngine.playMcqCorrectSparkle(2);
+      setHearts(1);
+      setHeartRecoveriesUsed((c) => c + 1);
+      setRecoveryOutcome('passed');
+    } else {
+      audioEngine.playWrong();
+      setRecoveryOutcome('failed');
+    }
+  };
+
+  const handleResumeAfterRecovery = () => {
+    audioEngine.playTap();
+    setRecoveryModalOpen(false);
+    setRecoveryChallenge(null);
+    setRecoverySelectedIdx(null);
+    setRecoveryOutcome('pending');
+  };
+
+  const handleEndSessionOutOfHearts = () => {
+    audioEngine.playTap();
+    setRecoveryModalOpen(false);
+    finishSession(correctCount, sessionXp, maxCombo, { endedByOutOfHearts: true });
+  };
 
   const handleRetryQuestion = () => {
     audioEngine.playTap();
@@ -401,6 +728,31 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
     correctCount,
     sessionXp,
     maxCombo,
+  ]);
+
+  useEffect(() => {
+    if (
+      !submitted ||
+      !isCorrect ||
+      !autoAdvance ||
+      holdAutoAdvance ||
+      isPaused ||
+      recoveryModalOpen
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      handleNext();
+    }, 1150);
+    return () => window.clearTimeout(timer);
+  }, [
+    submitted,
+    isCorrect,
+    autoAdvance,
+    holdAutoAdvance,
+    isPaused,
+    recoveryModalOpen,
+    handleNext,
   ]);
 
   const handleSkipQuestion = useCallback(() => {
@@ -437,7 +789,15 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isPaused) return;
+      if (isPaused || recoveryModalOpen) return;
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onPause();
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         onPause();
@@ -471,7 +831,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
         const textToSpeak = currentQuestion.audioScript || currentQuestion.targetPhrase;
         if (textToSpeak) {
           e.preventDefault();
-          playQuestionAudio(textToSpeak, 1.0);
+          playQuestionAudio(textToSpeak, listeningSpeed);
         }
       }
     };
@@ -482,6 +842,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
     submitted,
     currentQuestion,
     isRecording,
+    listeningSpeed,
     onPause,
     handleNext,
     recordOutcome,
@@ -517,8 +878,25 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
     });
   };
 
+  const normalizeTypedText = (s: string) =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/[\u2018\u2019`]/g, "'")
+      .replace(/\s+([,.?!])/g, '$1')
+      .replace(/[.,!?;:"']/g, '')
+      .replace(/\s+/g, ' ');
+
   const handleCheckDictation = () => {
     if (!currentQuestion.dictationBlanks) return;
+    if (dictationFreeType) {
+      const allMatch = currentQuestion.dictationBlanks.every(
+        (expected, idx) =>
+          normalizeTypedText(dictationTyped[idx] ?? '') === normalizeTypedText(expected)
+      );
+      recordOutcome(allMatch);
+      return;
+    }
     const allMatch = currentQuestion.dictationBlanks.every(
       (expected, idx) =>
         (dictationFilled[idx] ?? '').toLowerCase() === expected.toLowerCase()
@@ -528,35 +906,55 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
 
   const handlePlaceTile = (tile: { id: number; text: string }) => {
     if (submitted) return;
-    audioEngine.playTap();
+    const nextPlacedCount = placedTiles.length + 1;
+    audioEngine.playWritingTileSnap(nextPlacedCount);
     setAvailableTiles((prev) => prev.filter((t) => t.id !== tile.id));
     setPlacedTiles((prev) => [...prev, tile]);
   };
 
   const handleRemovePlacedTile = (tile: { id: number; text: string }) => {
     if (submitted) return;
-    audioEngine.playTap();
+    audioEngine.playWritingBackspace();
     setPlacedTiles((prev) => prev.filter((t) => t.id !== tile.id));
     setAvailableTiles((prev) => [...prev, tile]);
   };
 
+  const handleWritingTypedChange = (nextValue: string) => {
+    if (nextValue.length > writingTyped.length) {
+      const addedChar = nextValue.slice(-1);
+      audioEngine.playWritingKeyPop(addedChar);
+    } else if (nextValue.length < writingTyped.length) {
+      audioEngine.playWritingBackspace();
+    }
+    setWritingTyped(nextValue);
+
+    const target = normalizeTypedText(currentQuestion.targetSentence ?? '');
+    const normalizedNext = normalizeTypedText(nextValue);
+    if (target && normalizedNext === target) {
+      if (!writingMatchChimePlayedRef.current) {
+        writingMatchChimePlayedRef.current = true;
+        audioEngine.playWritingMilestone('ready');
+      }
+    } else {
+      writingMatchChimePlayedRef.current = false;
+    }
+  };
+
   const handleCheckWriting = () => {
-    const built = placedTiles
-      .map((t) => t.text)
-      .join(' ')
-      .replace(/\s+([,.?!])/g, '$1')
-      .trim()
-      .toLowerCase();
-    const target = (currentQuestion.targetSentence ?? '')
-      .replace(/\s+([,.?!])/g, '$1')
-      .trim()
-      .toLowerCase();
+    const target = normalizeTypedText(currentQuestion.targetSentence ?? '');
+    if (writingFreeType) {
+      recordOutcome(normalizeTypedText(writingTyped) === target);
+      return;
+    }
+    const built = normalizeTypedText(placedTiles.map((t) => t.text).join(' '));
     recordOutcome(built === target);
   };
 
   const handleStartMic = async () => {
     if (submitted || isRecording) return;
     setMicErrorMsg(null);
+    liveTranscriptRef.current = '';
+    manualStopRef.current = false;
     setLiveTranscript('');
     setSpeechResult(null);
     setRecordedSpeechUrl((prevUrl) => {
@@ -564,56 +962,77 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
       return null;
     });
     audioEngine.stopSpeech();
-    if (voiceRecorder.supported) {
-      await voiceRecorder.start();
+
+    const voiceStarted = voiceRecorder.supported ? await voiceRecorder.start() : false;
+    if (!voiceStarted && !recController.supported) {
+      setMicErrorMsg(
+        'Trình duyệt chưa hỗ trợ thu âm Micro. Bạn hãy chuyển sang chế độ Luyện nói hướng dẫn bên dưới.'
+      );
+      setGuidedSpeakingMode(true);
+      return;
     }
+
     audioEngine.playMicStart();
     setIsRecording(true);
 
-    recController.start(
-      async (transcript, isFinal) => {
-        setLiveTranscript(transcript);
-        if (isFinal && currentQuestion.targetPhrase) {
-          const evalRes = evaluateSpokenResponse(currentQuestion.targetPhrase, transcript);
-          setSpeechResult(evalRes);
-          setIsRecording(false);
-          audioEngine.playMicStop();
-          const url = await voiceRecorder.stop();
-          if (url) setRecordedSpeechUrl(url);
-          recordOutcome(evalRes.score >= 60);
-        }
-      },
-      (errReason) => {
-        setIsRecording(false);
-        voiceRecorder.cancel();
-        audioEngine.playMicStop();
-        if (errReason === 'not-allowed' || errReason === 'service-not-allowed') {
-          setMicErrorMsg(
-            'Trình duyệt chưa cấp quyền Micro. Bạn có thể chuyển sang chế độ Luyện nói hướng dẫn bên dưới.'
-          );
-        } else {
-          setMicErrorMsg(
-            'Không nhận được giọng nói rõ ràng. Hãy thử lại hoặc dùng chế độ Luyện nói hướng dẫn.'
-          );
-        }
-        setGuidedSpeakingMode(true);
-      },
-      () => {
-        setIsRecording(false);
-      }
-    );
+    if (recController.supported) {
+      recController.start(
+        (transcript) => {
+          liveTranscriptRef.current = transcript;
+          setLiveTranscript(transcript);
+        },
+        (errReason) => {
+          if (errReason === 'not-allowed' || errReason === 'service-not-allowed') {
+            manualStopRef.current = true;
+            setIsRecording(false);
+            voiceRecorder.cancel();
+            audioEngine.playMicStop();
+            setMicErrorMsg(
+              'Trình duyệt chưa cấp quyền Micro. Bạn có thể chuyển sang chế độ Luyện nói hướng dẫn bên dưới.'
+            );
+            setGuidedSpeakingMode(true);
+          } else if (!voiceStarted) {
+            manualStopRef.current = true;
+            setIsRecording(false);
+            audioEngine.playMicStop();
+            setMicErrorMsg(
+              'Không nhận diện được giọng nói tự động. Hãy thử ghi âm lại hoặc dùng chế độ Luyện nói hướng dẫn.'
+            );
+          }
+        },
+        () => {
+          if (!voiceStarted && !manualStopRef.current) {
+            setIsRecording(false);
+          }
+        },
+        { continuous: true }
+      );
+    }
   };
 
   const handleStopMicAndEval = async () => {
+    if (!isRecording) return;
+    manualStopRef.current = true;
     recController.stop();
     setIsRecording(false);
     audioEngine.playMicStop();
+
     const url = await voiceRecorder.stop();
     if (url) setRecordedSpeechUrl(url);
-    if (liveTranscript.trim() && currentQuestion.targetPhrase) {
-      const evalRes = evaluateSpokenResponse(currentQuestion.targetPhrase, liveTranscript);
+
+    const spokenText = liveTranscriptRef.current.trim();
+    if (spokenText && currentQuestion.targetPhrase) {
+      const evalRes = evaluateSpokenResponse(currentQuestion.targetPhrase, spokenText);
       setSpeechResult(evalRes);
       recordOutcome(evalRes.score >= 60);
+    } else if (url) {
+      setMicErrorMsg(
+        'Đã lưu bản thu âm của bạn nhưng hệ thống chưa nhận dạng được chữ tiếng Anh. Bạn hãy nghe lại giọng mình rồi bấm Ghi âm lại hoặc chuyển sang Luyện nói hướng dẫn.'
+      );
+    } else {
+      setMicErrorMsg(
+        'Chưa thu được giọng nói rõ ràng. Bạn hãy bấm Ghi âm lại gần micro hơn hoặc dùng chế độ Luyện nói hướng dẫn.'
+      );
     }
   };
 
@@ -681,15 +1100,33 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
   const hasVisualClue =
     Boolean(currentQuestion.imageUrl) || Boolean(currentQuestion.visualKey);
 
+  const useTwoColOptions =
+    (currentQuestion.options?.length ?? 0) >= 2 &&
+    (currentQuestion.options?.length ?? 0) <= 4 &&
+    (currentQuestion.options?.every((opt) => opt.length <= 36) ?? false);
+
   const progressPct = Math.round(
     ((qIndex + (submitted ? 1 : 0)) / config.questions.length) * 100
   );
 
+  const showBottomCheckBar =
+    !submitted &&
+    (currentQuestion.kind === 'listening_dictation' ||
+      currentQuestion.kind === 'writing_forge');
+
+  const isDictationReadyToCheck = dictationFreeType
+    ? !dictationTyped.some((w) => !w.trim())
+    : !dictationFilled.some((w) => w === null);
+
+  const isWritingReadyToCheck = writingFreeType
+    ? Boolean(writingTyped.trim())
+    : availableTiles.length === 0;
+
   return (
-    <div className={`min-h-[100dvh] ${theme.canvasBg} flex flex-col transition-colors duration-200 pb-safe`}>
+    <div className={`min-h-[100dvh] ${theme.canvasBg} flex flex-col transition-colors duration-200`}>
       {/* Cartoon Lobby HUD Header */}
-      <header className={`${theme.headerBg} px-2.5 sm:px-8 py-2.5 sm:py-3.5 sticky top-0 z-20`}>
-        <div className="max-w-[980px] mx-auto flex items-center justify-between gap-1.5 sm:gap-4">
+      <header className={`${theme.headerBg} px-2.5 sm:px-6 py-2 sm:py-2.5 sticky top-0 z-20`}>
+        <div className="max-w-[1040px] mx-auto flex items-center justify-between gap-1.5 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
             <button
               type="button"
@@ -698,7 +1135,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                 onPause();
               }}
               aria-label="Tạm dừng"
-              className={`h-10 w-10 rounded-xl ${theme.btnBackCircle} flex items-center justify-center shrink-0 cursor-pointer`}
+              className={`h-9 w-9 sm:h-10 sm:w-10 rounded-xl ${theme.btnBackCircle} flex items-center justify-center shrink-0 cursor-pointer`}
             >
               <CartoonArrowIcon direction="left" className="w-5 h-5" />
             </button>
@@ -719,7 +1156,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-3 flex-1 min-w-[56px] max-w-xs sm:max-w-sm">
-            <div className="flex-1 h-3.5 sm:h-4 bg-dotted-track border-[2.5px] border-[#181424] dark:border-[#4E517A] rounded-full overflow-hidden">
+            <div className="flex-1 h-3 sm:h-3.5 bg-dotted-track border-[2.5px] border-[#181424] dark:border-[#4E517A] rounded-full overflow-hidden">
               <div
                 className="h-full bg-[#45D68E] border-r-2 border-[#181424] dark:border-[#4E517A] transition-all duration-200"
                 style={{ width: `${Math.max(8, progressPct)}%` }}
@@ -730,7 +1167,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {config.mode === 'skill_practice' && (
               <div className="flex items-center gap-0.5 sm:gap-1" aria-label={`Còn ${hearts} tim tập trung`}>
                 {Array.from({ length: maxHearts }, (_, i) => i).map((i) => (
@@ -773,11 +1210,30 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
               +{sessionXp} XP
             </div>
 
+            <button
+              type="button"
+              onClick={toggleAutoAdvance}
+              aria-pressed={autoAdvance}
+              title={
+                autoAdvance
+                  ? 'Đang bật tự qua câu sau 1 giây khi trả lời đúng'
+                  : 'Bật tự động chuyển câu khi trả lời đúng'
+              }
+              className={`h-9 sm:h-10 px-2.5 rounded-xl border-2 text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                autoAdvance
+                  ? 'bg-[#FFCA58] text-[#181424] border-[#181424] shadow-[0_2px_0_#181424]'
+                  : 'bg-white/10 text-[#D6D0F0] border-white/25 hover:bg-white/20 hover:text-white'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Qua nhanh</span>
+            </button>
+
             {!submitted && (
               <button
                 type="button"
                 onClick={handleSkipQuestion}
-                className="min-h-[40px] text-xs sm:text-sm font-bold text-[#D6D0F0] hover:text-white hover:underline px-1.5 whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] text-xs sm:text-sm font-bold text-[#D6D0F0] hover:text-white hover:underline px-1.5 whitespace-nowrap cursor-pointer"
               >
                 Bỏ qua
               </button>
@@ -787,7 +1243,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
               type="button"
               onClick={onToggleMute}
               aria-label={soundMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-              className={`h-10 w-10 rounded-xl ${theme.btnSecondary} flex items-center justify-center shrink-0 cursor-pointer`}
+              className={`h-9 w-9 sm:h-10 sm:w-10 rounded-xl ${theme.btnSecondary} flex items-center justify-center shrink-0 cursor-pointer`}
             >
               {soundMuted ? (
                 <VolumeX className="w-4 h-4 text-[#554F73] dark:text-[#ACA6CF]" />
@@ -800,7 +1256,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
       </header>
 
       {/* Active Encounter Stage */}
-      <main className="relative flex-1 flex flex-col items-center justify-center px-3 sm:px-8 py-4 sm:py-6">
+      <main className="relative flex-1 flex flex-col items-center justify-start sm:justify-center px-3 sm:px-6 py-2.5 sm:py-4">
         {/* Floating XP & Confetti */}
         <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center overflow-hidden">
           {popups.map((p) => (
@@ -831,27 +1287,26 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
         <AnimatePresence mode="wait">
           <motion.div
             key={currentQuestion.id}
-            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            initial={{ opacity: 0, y: 10, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.18 }}
-            className="relative w-full max-w-2xl"
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.16 }}
+            className="relative w-full max-w-3xl"
           >
             <div
-              className={`relative rounded-[20px] sm:rounded-[26px] bg-journal-paper ${theme.journalShellBorder} p-4 sm:p-7 space-y-4 sm:space-y-5 text-white ${
+              className={`relative rounded-[20px] sm:rounded-[24px] bg-journal-paper ${theme.journalShellBorder} p-3.5 sm:p-5 space-y-3 sm:space-y-4 text-white ${
                 shakeTrigger ? 'animate-shake' : ''
               }`}
             >
               <JournalCornerVines />
 
-              {/* Centered Header + Info Toggle */}
-              <div className="flex items-start justify-between gap-2 pb-1">
+              {/* Compact 1-Line Card Header + Info Toggle */}
+              <div className="flex items-center justify-between gap-2">
                 <div className="w-8 shrink-0" aria-hidden="true" />
-                <div className="flex-1 min-w-0 space-y-1 text-center">
-                  <StorybookDividerTitle title={SKILL_META[currentQuestion.skill].labelVi} />
-                  <div className="text-xs text-[#EBE7F9] font-mono-num font-bold">
-                    Thử thách {qIndex + 1} / {config.questions.length}
-                  </div>
+                <div className="flex-1 min-w-0 flex items-center justify-center">
+                  <StorybookDividerTitle
+                    title={`${SKILL_META[currentQuestion.skill].labelVi} · ${qIndex + 1}/${config.questions.length}`}
+                  />
                 </div>
 
                 <button
@@ -906,7 +1361,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
 
               {/* Prompt Box with Playful Curve Accents */}
               <div
-                className={`relative rounded-2xl ${theme.promptBoxBg} border-[3px] border-[#181424] dark:border-[#4E517A] text-white p-4 sm:p-5 overflow-hidden shadow-[0_4px_0_#181424] dark:shadow-[0_4px_0_#0D0C18]`}
+                className={`relative rounded-2xl ${theme.promptBoxBg} border-[3px] border-[#181424] dark:border-[#4E517A] text-white p-3 sm:p-4 overflow-hidden shadow-[0_4px_0_#181424] dark:shadow-[0_4px_0_#0D0C18]`}
               >
                 <svg
                   aria-hidden="true"
@@ -930,34 +1385,34 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                 </svg>
 
                 {config.imageUrl && !sceneImgError && !(hasVisualClue && currentQuestion.kind === 'mcq') ? (
-                  <div className="relative z-10 flex flex-col sm:flex-row items-center gap-3.5 sm:gap-4">
-                    <div className="w-28 h-[84px] sm:w-32 sm:h-24 rounded-xl overflow-hidden border-[2.5px] border-[#181424] bg-white shadow-[0_3px_0_#181424] shrink-0">
+                  <div className="relative z-10 flex flex-col sm:flex-row items-center gap-3 sm:gap-4">
+                    <div className="w-24 h-[72px] sm:w-28 sm:h-[84px] rounded-xl overflow-hidden border-[2.5px] border-[#181424] bg-white shadow-[0_3px_0_#181424] shrink-0">
                       <img
                         src={config.imageUrl}
-                        alt={`Minh họa chú vịt công sở cho bài ${config.titleVi}`}
+                        alt={`Minh họa rái cá công sở cho bài ${config.titleVi}`}
                         referrerPolicy="no-referrer"
                         onError={() => setSceneImgError(true)}
                         className="w-full h-full object-cover"
                       />
                     </div>
-                    <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
+                    <div className="flex-1 min-w-0 space-y-1.5 text-center sm:text-left">
                       <p className="text-xs sm:text-sm font-semibold text-[#EBE7F9]">
                         {currentQuestion.promptVi}
                       </p>
                       {currentQuestion.questionEn && (
-                        <div className="text-base sm:text-xl font-bold leading-relaxed text-white">
+                        <div className="text-base sm:text-lg font-bold leading-relaxed text-white">
                           {renderQuestionPromptWithGoldBlank(currentQuestion.questionEn)}
                         </div>
                       )}
                     </div>
                   </div>
                 ) : (
-                  <div className="relative z-10 space-y-2.5 text-center">
+                  <div className="relative z-10 space-y-2 text-center">
                     <p className="text-xs sm:text-sm font-semibold text-[#EBE7F9]">
                       {currentQuestion.promptVi}
                     </p>
                     {currentQuestion.questionEn && !(hasVisualClue && currentQuestion.kind === 'mcq') && (
-                      <div className="text-lg sm:text-xl font-bold leading-relaxed text-white">
+                      <div className="text-base sm:text-lg font-bold leading-relaxed text-white">
                         {renderQuestionPromptWithGoldBlank(currentQuestion.questionEn)}
                       </div>
                     )}
@@ -967,17 +1422,17 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
 
               {/* VISUAL VOCABULARY CLUE ILLUSTRATION */}
               {hasVisualClue && currentQuestion.kind === 'mcq' && (
-                <div className="grid grid-cols-1 sm:grid-cols-5 gap-3.5 sm:gap-4 items-center">
-                  <div className="sm:col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                  <div className="sm:col-span-5">
                     <VocabSceneIllustration
                       imageUrl={currentQuestion.imageUrl}
                       visualKey={currentQuestion.visualKey ?? 'briefcase'}
                       word={currentQuestion.visualWord ?? 'vocabulary'}
-                      className="w-full max-w-[240px] mx-auto sm:max-w-none"
+                      className="w-full max-w-[195px] sm:max-w-[235px] mx-auto"
                     />
                   </div>
                   {currentQuestion.questionEn && (
-                    <div className="sm:col-span-3 rounded-2xl journal-inner-card p-3.5 sm:p-4 text-sm sm:text-lg font-bold text-[#181424] dark:text-[#F2EFFA]">
+                    <div className="sm:col-span-7 rounded-2xl journal-inner-card p-3.5 sm:p-4 text-sm sm:text-lg font-bold text-[#181424] dark:text-[#F2EFFA] leading-relaxed">
                       {renderQuestionPromptWithGoldBlank(currentQuestion.questionEn)}
                     </div>
                   )}
@@ -990,45 +1445,74 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                 currentQuestion.audioScript && (
                   <div className="rounded-2xl bg-[#221E43] dark:bg-[#191A2E] border-[3px] border-[#181424] dark:border-[#4E517A] text-white p-4 sm:p-5 space-y-3.5 shadow-[0_4px_0_#181424]">
                     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
-                      <div className="text-xs sm:text-sm text-[#FFCA58] font-bold">
-                        Người nói: {currentQuestion.speakerRole ?? 'Colleague'}
+                      <div className="space-y-0.5">
+                        <div className="text-xs sm:text-sm text-[#FFCA58] font-bold">
+                          Người nói: {currentQuestion.speakerRole ?? 'Colleague'}
+                        </div>
+                        <div className="text-[11px] font-mono-num text-[#D6D0F0]">
+                          {isSpeakingAudio
+                            ? `Đang phát ${listeningSpeed}x (${Math.round(speechProgressRatio * 100)}%)`
+                            : `Tốc độ sẵn sàng: ${listeningSpeed}x · Nhấn Space để nghe lại`}
+                        </div>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        {([0.8, 1.0, 1.15] as const).map((spd) => {
+                          const activeSpd = listeningSpeed === spd;
+                          return (
+                            <button
+                              key={spd}
+                              type="button"
+                              onClick={() => {
+                                setListeningSpeed(spd);
+                                playQuestionAudio(currentQuestion.audioScript!, spd);
+                              }}
+                              className={`btn-game-3d min-h-[40px] px-2.5 rounded-xl border-2 font-mono-num text-xs font-bold whitespace-nowrap cursor-pointer ${
+                                activeSpd
+                                  ? 'bg-[#FFCA58] text-[#181424] border-[#181424] shadow-[0_2px_0_#181424]'
+                                  : 'bg-white/15 hover:bg-white/25 text-white border-white/30'
+                              }`}
+                            >
+                              {spd}x
+                            </button>
+                          );
+                        })}
+
                         <button
                           type="button"
-                          onClick={() => playQuestionAudio(currentQuestion.audioScript!, 1.0)}
-                          className="btn-game-3d min-h-[44px] px-4 rounded-xl bg-[#45D68E] hover:bg-[#52E09A] text-[#112A1E] border-2 border-[#181424] shadow-[0_3px_0_#181424] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                          onClick={() => playQuestionAudio(currentQuestion.audioScript!, listeningSpeed)}
+                          className="btn-game-3d min-h-[40px] px-4 rounded-xl bg-[#45D68E] hover:bg-[#52E09A] text-[#112A1E] border-2 border-[#181424] shadow-[0_3px_0_#181424] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                         >
                           <Volume2 className="w-4 h-4 shrink-0" />
-                          <span>Nghe (1.0x)</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => playQuestionAudio(currentQuestion.audioScript!, 0.72)}
-                          className="btn-game-3d min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white border-2 border-white/30 font-semibold text-xs flex items-center justify-center whitespace-nowrap cursor-pointer"
-                        >
-                          Chậm (0.7x)
+                          <span>Nghe ({listeningSpeed}x)</span>
                         </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 h-7 px-1">
-                      {Array.from({ length: 18 }).map((_, idx) => (
-                        <span
-                          key={idx}
-                          className={`flex-1 rounded-full transition-opacity ${
-                            isSpeakingAudio
-                              ? 'h-5 bg-[#FFCA58] animate-wave'
-                              : 'h-2 bg-white/25'
-                          }`}
-                          style={
-                            isSpeakingAudio
-                              ? { animationDelay: `${(idx % 6) * 90}ms` }
-                              : undefined
-                          }
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1.5 h-6 px-1">
+                        {Array.from({ length: 18 }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            className={`flex-1 rounded-full transition-opacity ${
+                              isSpeakingAudio
+                                ? 'h-5 bg-[#FFCA58] animate-wave'
+                                : 'h-2 bg-white/25'
+                            }`}
+                            style={
+                              isSpeakingAudio
+                                ? { animationDelay: `${(idx % 6) * 90}ms` }
+                                : undefined
+                            }
+                          />
+                        ))}
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
+                        <div
+                          className="h-full bg-[#45D68E] transition-all duration-100"
+                          style={{ width: `${Math.round(speechProgressRatio * 100)}%` }}
                         />
-                      ))}
+                      </div>
                     </div>
 
                     {submitted && (
@@ -1087,7 +1571,11 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
               {(currentQuestion.kind === 'mcq' ||
                 currentQuestion.kind === 'listening_mcq' ||
                 currentQuestion.kind === 'reading_memo') && (
-                <div className="grid grid-cols-1 gap-2.5">
+                <div
+                  className={`grid gap-2.5 ${
+                    useTwoColOptions ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+                  }`}
+                >
                   {currentQuestion.options?.map((opt, idx) => {
                     const isChosen = selectedOption === idx;
                     const isRightOpt = idx === currentQuestion.correctIndex;
@@ -1120,14 +1608,14 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                         key={idx}
                         type="button"
                         disabled={submitted}
-                        whileHover={!submitted ? { x: 2 } : undefined}
-                        whileTap={!submitted ? { scale: 0.99 } : undefined}
+                        whileHover={!submitted ? { y: -1 } : undefined}
+                        whileTap={!submitted ? { scale: 0.985 } : undefined}
                         onClick={() => handleSelectOption(idx)}
-                        className={`min-h-[54px] w-full px-3.5 py-2.5 rounded-xl text-left transition-all duration-150 flex items-center justify-between gap-3 cursor-pointer disabled:cursor-default ${rowClass}`}
+                        className={`min-h-[48px] sm:min-h-[52px] w-full px-3.5 py-2.5 rounded-xl text-left transition-all duration-150 flex items-center justify-between gap-2.5 cursor-pointer disabled:cursor-default ${rowClass}`}
                       >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <span
-                            className={`font-mono-num w-8 h-8 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ${badgeClass}`}
+                            className={`font-mono-num w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ${badgeClass}`}
                           >
                             {letter}
                           </span>
@@ -1154,80 +1642,142 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
               {currentQuestion.kind === 'listening_dictation' &&
                 currentQuestion.dictationTemplate && (
                   <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#EBE7F9]">
+                        Chế độ làm bài Nghe chép:
+                      </span>
+                      <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#221E43] border-2 border-[#181424]">
+                        <button
+                          type="button"
+                          disabled={submitted}
+                          onClick={() => {
+                            audioEngine.playTap();
+                            setDictationFreeType(false);
+                          }}
+                          className={`min-h-[32px] px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                            !dictationFreeType
+                              ? 'bg-[#45D68E] text-[#112A1E]'
+                              : 'text-[#D6D0F0] hover:text-white'
+                          }`}
+                        >
+                          Chọn từ gợi ý
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submitted}
+                          onClick={() => {
+                            audioEngine.playTap();
+                            setDictationFreeType(true);
+                          }}
+                          className={`min-h-[32px] px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                            dictationFreeType
+                              ? 'bg-[#FFCA58] text-[#181424]'
+                              : 'text-[#D6D0F0] hover:text-white'
+                          }`}
+                        >
+                          Tự gõ từ (Nhớ sâu)
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="rounded-2xl journal-inner-card p-4 sm:p-5 text-base sm:text-lg leading-loose text-[#181424] dark:text-[#F2EFFA] font-semibold">
                       {currentQuestion.dictationTemplate.split('___').map((segment, idx, arr) => {
-                        const filledWord = dictationFilled[idx];
                         const expectedWord = currentQuestion.dictationBlanks?.[idx] ?? '';
+                        const filledWord = dictationFreeType
+                          ? dictationTyped[idx] ?? ''
+                          : dictationFilled[idx];
                         const isBlankCorrect =
                           submitted &&
-                          (filledWord ?? '').toLowerCase() === expectedWord.toLowerCase();
+                          normalizeTypedText(filledWord ?? '') === normalizeTypedText(expectedWord);
 
                         return (
                           <React.Fragment key={idx}>
                             <span>{segment}</span>
-                            {idx < arr.length - 1 && (
-                              <button
-                                type="button"
-                                disabled={submitted || !filledWord}
-                                onClick={() => handleClearDictationSlot(idx)}
-                                className={`inline-flex items-center justify-center min-w-[92px] min-h-[36px] py-1 px-3.5 mx-1 rounded-full border-2 border-[#181424] dark:border-[#4E517A] text-sm font-bold align-middle transition-colors ${
-                                  submitted
-                                    ? isBlankCorrect
-                                      ? 'bg-[#45D68E] text-[#112A1E]'
-                                      : 'bg-[#F8D3DA] text-[#9E1C36]'
-                                    : filledWord
-                                    ? 'bg-[#FFCA58] text-[#181424] cursor-pointer shadow-[0_2px_0_#181424]'
-                                    : 'bg-[#F6F1E5] dark:bg-[#22243E] border-dashed text-[#554F73] dark:text-[#ACA6CF]'
-                                }`}
-                              >
-                                {filledWord ?? '......'}
-                              </button>
-                            )}
+                            {idx < arr.length - 1 &&
+                              (dictationFreeType ? (
+                                <span className="inline-flex items-center gap-1 mx-1 align-middle">
+                                  <input
+                                    type="text"
+                                    disabled={submitted}
+                                    value={dictationTyped[idx] ?? ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setDictationTyped((prev) => {
+                                        const next = [...prev];
+                                        next[idx] = val;
+                                        return next;
+                                      });
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (
+                                        e.key === 'Enter' &&
+                                        !submitted &&
+                                        !dictationTyped.some((w) => !w.trim())
+                                      ) {
+                                        e.preventDefault();
+                                        handleCheckDictation();
+                                      }
+                                    }}
+                                    placeholder="Gõ từ..."
+                                    aria-label={`Ô nghe chép số ${idx + 1}`}
+                                    className={`w-32 sm:w-40 min-h-[36px] px-3 rounded-xl border-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#FFCA58] ${
+                                      submitted
+                                        ? isBlankCorrect
+                                          ? 'bg-[#45D68E] text-[#112A1E] border-[#181424]'
+                                          : 'bg-[#F8D3DA] text-[#9E1C36] border-[#181424]'
+                                        : 'bg-white dark:bg-[#22243E] text-[#181424] dark:text-[#F2EFFA] border-[#181424] dark:border-[#4E517A]'
+                                    }`}
+                                  />
+                                  {submitted && !isBlankCorrect && (
+                                    <span className="text-xs font-extrabold text-[#178A52] dark:text-[#52E09A]">
+                                      ({expectedWord})
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={submitted || !filledWord}
+                                  onClick={() => handleClearDictationSlot(idx)}
+                                  className={`inline-flex items-center justify-center min-w-[92px] min-h-[36px] py-1 px-3.5 mx-1 rounded-full border-2 border-[#181424] dark:border-[#4E517A] text-sm font-bold align-middle transition-colors ${
+                                    submitted
+                                      ? isBlankCorrect
+                                        ? 'bg-[#45D68E] text-[#112A1E]'
+                                        : 'bg-[#F8D3DA] text-[#9E1C36]'
+                                      : filledWord
+                                      ? 'bg-[#FFCA58] text-[#181424] cursor-pointer shadow-[0_2px_0_#181424]'
+                                      : 'bg-[#F6F1E5] dark:bg-[#22243E] border-dashed text-[#554F73] dark:text-[#ACA6CF]'
+                                  }`}
+                                >
+                                  {filledWord ?? '......'}
+                                </button>
+                              ))}
                           </React.Fragment>
                         );
                       })}
                     </div>
 
-                    <div className="flex flex-wrap gap-2.5">
-                      {currentQuestion.dictationBank?.map((word) => {
-                        const alreadyUsed = dictationFilled.includes(word);
-                        return (
-                          <motion.button
-                            key={word}
-                            type="button"
-                            disabled={submitted || alreadyUsed}
-                            whileTap={!alreadyUsed ? { scale: 0.94 } : undefined}
-                            onClick={() => handleDictationWordClick(word)}
-                            className={`btn-game-3d min-h-[44px] py-2 px-4 rounded-xl border-[2.5px] border-[#181424] dark:border-[#4E517A] text-sm font-bold leading-snug break-words transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                              alreadyUsed
-                                ? 'bg-[#221E43] dark:bg-[#191A2E] text-[#ACA6CF]'
-                                : 'bg-white dark:bg-[#292B48] hover:bg-[#FFE380] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA] shadow-[0_3px_0_#181424] dark:shadow-[0_3px_0_#0D0C18]'
-                            }`}
-                          >
-                            {word}
-                          </motion.button>
-                        );
-                      })}
-                    </div>
-
-                    {!submitted && (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          disabled={dictationFilled.some((w) => w === null)}
-                          onClick={handleCheckDictation}
-                          className={`h-11 px-6 rounded-xl font-bold text-sm disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed ${theme.btnPrimary}`}
-                        >
-                          Kiểm tra đáp án
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleRetryQuestion}
-                          className={`h-11 px-5 rounded-xl font-bold text-sm flex items-center gap-1.5 cursor-pointer ${theme.btnDashed}`}
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                          <span>Làm lại</span>
-                        </button>
+                    {!dictationFreeType && (
+                      <div className="flex flex-wrap gap-2.5">
+                        {currentQuestion.dictationBank?.map((word) => {
+                          const alreadyUsed = dictationFilled.includes(word);
+                          return (
+                            <motion.button
+                              key={word}
+                              type="button"
+                              disabled={submitted || alreadyUsed}
+                              whileTap={!alreadyUsed ? { scale: 0.94 } : undefined}
+                              onClick={() => handleDictationWordClick(word)}
+                              className={`btn-game-3d min-h-[44px] py-2 px-4 rounded-xl border-[2.5px] border-[#181424] dark:border-[#4E517A] text-sm font-bold leading-snug break-words transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                                alreadyUsed
+                                  ? 'bg-[#221E43] dark:bg-[#191A2E] text-[#ACA6CF]'
+                                  : 'bg-white dark:bg-[#292B48] hover:bg-[#FFE380] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA] shadow-[0_3px_0_#181424] dark:shadow-[0_3px_0_#0D0C18]'
+                              }`}
+                            >
+                              {word}
+                            </motion.button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1311,7 +1861,7 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                             className={`w-full sm:w-auto min-h-[48px] px-6 rounded-xl font-bold text-sm flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 ${theme.btnPrimary}`}
                           >
                             <Mic className="w-4 h-4 shrink-0" />
-                            <span>Bấm để nói tiếng Anh</span>
+                            <span>Bắt đầu ghi âm</span>
                           </button>
                         ) : (
                           <button
@@ -1319,8 +1869,15 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                             onClick={handleStopMicAndEval}
                             className="btn-game-3d w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-[#FF6B7D] hover:bg-[#F25569] text-white border-[2.5px] border-[#181424] shadow-[0_3px_0_#181424] font-bold text-sm flex items-center justify-center gap-2.5 cursor-pointer"
                           >
-                            <MicOff className="w-4 h-4 shrink-0" />
-                            <span>Đang nghe... Bấm để chấm điểm</span>
+                            <Square className="w-4 h-4 fill-current shrink-0" />
+                            <span>
+                              Dừng ghi âm &amp; Chấm điểm (
+                              <span className="font-mono-num">
+                                {String(Math.floor(recordingSec / 60)).padStart(2, '0')}:
+                                {String(recordingSec % 60).padStart(2, '0')}
+                              </span>
+                              )
+                            </span>
                           </button>
                         )}
 
@@ -1351,6 +1908,12 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                           </button>
                         )}
                       </div>
+
+                      {isRecording && (
+                        <p className="text-xs font-semibold text-[#322C4A] dark:text-[#D6D0F0]">
+                          Hãy nói hết trọn vẹn cả câu theo tốc độ tự nhiên, sau đó bấm <strong>Dừng ghi âm &amp; Chấm điểm</strong> khi bạn nói xong.
+                        </p>
+                      )}
 
                       {liveTranscript && (
                         <div className="rounded-xl journal-inner-card px-4 py-3 text-sm text-[#181424] dark:text-[#F2EFFA]">
@@ -1413,6 +1976,44 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
               {/* WRITING FORGE MECHANIC */}
               {currentQuestion.kind === 'writing_forge' && (
                 <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#EBE7F9]">
+                      Cách luyện viết câu:
+                    </span>
+                    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#221E43] border-2 border-[#181424]">
+                      <button
+                        type="button"
+                        disabled={submitted}
+                        onClick={() => {
+                          audioEngine.playTap();
+                          setWritingFreeType(false);
+                        }}
+                        className={`min-h-[32px] px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                          !writingFreeType
+                            ? 'bg-[#45D68E] text-[#112A1E]'
+                            : 'text-[#D6D0F0] hover:text-white'
+                        }`}
+                      >
+                        Ghép thẻ từ
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitted}
+                        onClick={() => {
+                          audioEngine.playTap();
+                          setWritingFreeType(true);
+                        }}
+                        className={`min-h-[32px] px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                          writingFreeType
+                            ? 'bg-[#FFCA58] text-[#181424]'
+                            : 'text-[#D6D0F0] hover:text-white'
+                        }`}
+                      >
+                        Tự gõ câu hoàn chỉnh
+                      </button>
+                    </div>
+                  </div>
+
                   {currentQuestion.writingPromptVi && (
                     <div className="rounded-xl journal-inner-card px-4 py-3 text-sm sm:text-base text-[#322C4A] dark:text-[#D6D0F0]">
                       Nghĩa cần viết:{' '}
@@ -1420,87 +2021,147 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                     </div>
                   )}
 
-                  <div className="min-h-[80px] rounded-2xl bg-[#221E43] dark:bg-[#191A2E] border-2 border-dashed border-white/35 dark:border-[#5E6294] p-3.5 flex flex-wrap items-center gap-2">
-                    {placedTiles.length === 0 ? (
-                      <span className="text-sm text-[#D6D0F0] dark:text-[#ACA6CF]">
-                        Chạm vào các mảnh từ bên dưới theo đúng thứ tự để ghép câu...
-                      </span>
-                    ) : (
-                      placedTiles.map((tile) => (
-                        <motion.button
-                          key={tile.id}
-                          layout
-                          type="button"
-                          disabled={submitted}
-                          initial={{ scale: 0.85, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          transition={{ duration: 0.14 }}
-                          onClick={() => handleRemovePlacedTile(tile)}
-                          className="btn-game-3d min-h-[40px] py-1.5 px-3.5 rounded-xl bg-[#FFCA58] text-[#181424] border-2 border-[#181424] shadow-[0_2px_0_#181424] font-bold text-sm leading-snug break-words hover:bg-[#FFD678] cursor-pointer disabled:cursor-default"
-                        >
-                          {tile.text}
-                        </motion.button>
-                      ))
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {availableTiles.map((tile) => (
-                      <motion.button
-                        key={tile.id}
-                        layout
-                        type="button"
+                  {writingFreeType ? (
+                    <div className="space-y-3">
+                      <input
+                        type="text"
                         disabled={submitted}
-                        whileHover={{ y: -2 }}
-                        whileTap={{ scale: 0.94 }}
-                        onClick={() => handlePlaceTile(tile)}
-                        className="btn-game-3d min-h-[44px] py-2 px-4 rounded-xl bg-white dark:bg-[#292B48] border-[2.5px] border-[#181424] dark:border-[#4E517A] shadow-[0_3px_0_#181424] dark:shadow-[0_3px_0_#0D0C18] hover:bg-[#FFE380] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA] font-bold text-sm leading-snug break-words cursor-pointer"
-                      >
-                        {tile.text}
-                      </motion.button>
-                    ))}
-                  </div>
-
-                  {!submitted && (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        disabled={availableTiles.length > 0}
-                        onClick={handleCheckWriting}
-                        className={`h-11 px-6 rounded-xl font-bold text-sm disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed ${theme.btnPrimary}`}
-                      >
-                        Kiểm tra câu
-                      </button>
-
-                      {placedTiles.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            audioEngine.playTap();
-                            setAvailableTiles((prev) => [...prev, ...placedTiles]);
-                            setPlacedTiles([]);
-                          }}
-                          className={`h-11 px-4 rounded-xl ${theme.btnDashed} font-bold text-sm flex items-center gap-1.5 cursor-pointer`}
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                          <span>Xếp lại</span>
-                        </button>
-                      )}
+                        value={writingTyped}
+                        onChange={(e) => handleWritingTypedChange(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !submitted && writingTyped.trim()) {
+                            e.preventDefault();
+                            handleCheckWriting();
+                          }
+                        }}
+                        placeholder="Gõ cả câu tiếng Anh hoàn chỉnh rồi nhấn Enter..."
+                        className="w-full min-h-[50px] px-4 rounded-xl bg-white dark:bg-[#22243E] border-[2.5px] border-[#181424] dark:border-[#4E517A] text-base font-bold text-[#181424] dark:text-[#F2EFFA] placeholder:text-[#7A7496] focus:outline-none focus:ring-2 focus:ring-[#FFCA58]"
+                      />
                     </div>
+                  ) : (
+                    <>
+                      <div className="min-h-[80px] rounded-2xl bg-[#221E43] dark:bg-[#191A2E] border-2 border-dashed border-white/35 dark:border-[#5E6294] p-3.5 flex flex-wrap items-center gap-2">
+                        {placedTiles.length === 0 ? (
+                          <span className="text-sm text-[#D6D0F0] dark:text-[#ACA6CF]">
+                            Chạm vào các mảnh từ bên dưới theo đúng thứ tự để ghép câu...
+                          </span>
+                        ) : (
+                          placedTiles.map((tile) => (
+                            <motion.button
+                              key={tile.id}
+                              layout
+                              type="button"
+                              disabled={submitted}
+                              initial={{ scale: 0.85, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              transition={{ duration: 0.14 }}
+                              onClick={() => handleRemovePlacedTile(tile)}
+                              className="btn-game-3d min-h-[40px] py-1.5 px-3.5 rounded-xl bg-[#FFCA58] text-[#181424] border-2 border-[#181424] shadow-[0_2px_0_#181424] font-bold text-sm leading-snug break-words hover:bg-[#FFD678] cursor-pointer disabled:cursor-default"
+                            >
+                              {tile.text}
+                            </motion.button>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {availableTiles.map((tile) => (
+                          <motion.button
+                            key={tile.id}
+                            layout
+                            type="button"
+                            disabled={submitted}
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.94 }}
+                            onClick={() => handlePlaceTile(tile)}
+                            className="btn-game-3d min-h-[44px] py-2 px-4 rounded-xl bg-white dark:bg-[#292B48] border-[2.5px] border-[#181424] dark:border-[#4E517A] shadow-[0_3px_0_#181424] dark:shadow-[0_3px_0_#0D0C18] hover:bg-[#FFE380] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA] font-bold text-sm leading-snug break-words cursor-pointer"
+                          >
+                            {tile.text}
+                          </motion.button>
+                        ))}
+                      </div>
+                    </>
                   )}
                 </div>
               )}
+            </div>
+          </motion.div>
+        </AnimatePresence>
+      </main>
 
-              {/* Post-Answer Explanation */}
-              {submitted && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.16 }}
-                  className={`rounded-2xl p-4 border-[3px] border-[#181424] dark:border-[#4E517A] shadow-[0_4px_0_#181424] space-y-2 ${
-                    isCorrect ? theme.mintBand : theme.pinkBand
-                  }`}
-                >
+      {/* Pinned Sticky Bottom Action & Feedback Dock (Zero-Scroll Continue / Check) */}
+      {(showBottomCheckBar || submitted) && (
+        <div
+          className={`sticky bottom-0 z-30 w-full border-t-[3px] shadow-[0_-6px_22px_rgba(12,10,24,0.32)] transition-colors duration-150 pb-safe ${
+            submitted
+              ? isCorrect
+                ? 'bg-[#DDFCEB] dark:bg-[#1A352A] text-[#112A1E] dark:text-[#E8FFF2] border-[#181424] dark:border-[#45D68E]'
+                : 'bg-[#FDECEF] dark:bg-[#3A2230] text-[#781226] dark:text-[#FDEAF0] border-[#181424] dark:border-[#FF6B7D]'
+              : `${theme.headerBg} border-t-[3px]`
+          }`}
+        >
+          <div className="max-w-3xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3">
+            {showBottomCheckBar ? (
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <span className="text-xs font-semibold text-[#D6D0F0] hidden sm:inline">
+                  Hoàn thành câu rồi bấm Kiểm tra ngay tại đây
+                </span>
+                <div className="flex items-center justify-end gap-2.5 w-full sm:w-auto ml-auto">
+                  {currentQuestion.kind === 'writing_forge' && !writingFreeType && placedTiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playTap();
+                        setAvailableTiles((prev) => [...prev, ...placedTiles]);
+                        setPlacedTiles([]);
+                      }}
+                      className={`min-h-[44px] px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer ${theme.btnSecondary}`}
+                    >
+                      <RotateCcw className="w-4 h-4 shrink-0" />
+                      <span>Xếp lại</span>
+                    </button>
+                  )}
+                  {currentQuestion.kind === 'listening_dictation' && (
+                    <button
+                      type="button"
+                      onClick={handleRetryQuestion}
+                      className={`min-h-[44px] px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer ${theme.btnSecondary}`}
+                    >
+                      <RotateCcw className="w-4 h-4 shrink-0" />
+                      <span>Làm lại</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={
+                      currentQuestion.kind === 'listening_dictation'
+                        ? !isDictationReadyToCheck
+                        : !isWritingReadyToCheck
+                    }
+                    onClick={
+                      currentQuestion.kind === 'listening_dictation'
+                        ? handleCheckDictation
+                        : handleCheckWriting
+                    }
+                    className={`flex-1 sm:flex-none min-h-[46px] px-6 rounded-xl font-cartoon font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed ${theme.btnPrimary}`}
+                  >
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>
+                      {currentQuestion.kind === 'writing_forge' && writingFreeType
+                        ? 'Kiểm tra câu tự gõ'
+                        : 'Kiểm tra đáp án'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.14 }}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-2 font-bold text-sm sm:text-base">
                     {isCorrect ? (
                       <>
@@ -1518,44 +2179,242 @@ export const ActiveGameStage: React.FC<ActiveGameStageProps> = ({
                   </div>
 
                   {!isCorrect && currentQuestion.targetSentence && (
-                    <p className="text-sm font-bold">
+                    <p className="text-xs sm:text-sm font-extrabold">
                       Đáp án chuẩn: &ldquo;{currentQuestion.targetSentence}&rdquo;
                     </p>
                   )}
 
-                  <p className="text-sm leading-relaxed opacity-95">
+                  <p className="text-xs sm:text-sm font-medium leading-snug line-clamp-2 sm:line-clamp-none">
                     {currentQuestion.explanationVi}
                   </p>
-                </motion.div>
-              )}
-            </div>
+                </div>
 
-            {submitted && (
-              <div className="pt-4 sm:pt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-3.5">
-                <button
-                  type="button"
-                  onClick={handleNext}
-                  className={`w-full sm:w-auto min-h-[48px] px-8 rounded-full font-bold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${theme.btnPrimary}`}
-                >
-                  <span>
-                    {qIndex + 1 >= config.questions.length ? 'Xem tổng kết' : 'Tiếp tục'}
-                  </span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {isCorrect && autoAdvance && !holdAutoAdvance && (
+                    <button
+                      type="button"
+                      onClick={() => setHoldAutoAdvance(true)}
+                      className="min-h-[44px] px-3 rounded-xl bg-white/85 dark:bg-[#22243E] border-2 border-[#181424] text-[#181424] dark:text-[#F2EFFA] text-xs font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      Giữ lại
+                    </button>
+                  )}
 
-                <button
-                  type="button"
-                  onClick={handleRetryQuestion}
-                  className={`w-full sm:w-auto min-h-[48px] px-7 rounded-full font-bold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${theme.btnDashed}`}
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Làm lại</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={handleRetryQuestion}
+                    aria-label="Làm lại câu này"
+                    className={`min-h-[46px] px-3.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${theme.btnSecondary}`}
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline">Làm lại</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleNext}
+                    className={`flex-1 sm:flex-none min-h-[46px] px-6 sm:px-7 rounded-xl font-cartoon font-bold text-sm flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+                      isCorrect
+                        ? theme.btnPrimary
+                        : 'btn-game-3d bg-[#FFCA58] hover:bg-[#FFD678] text-[#181424] border-[2.5px] border-[#181424] shadow-[0_3px_0_#181424]'
+                    }`}
+                  >
+                    <span>
+                      {qIndex + 1 >= config.questions.length
+                        ? 'Xem tổng kết'
+                        : isCorrect && autoAdvance && !holdAutoAdvance
+                        ? 'Tiếp tục...'
+                        : 'Tiếp tục'}
+                    </span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </button>
+                </div>
+              </motion.div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 0-Heart Recovery Challenge Modal (skill_practice only, max 2 per session) */}
+      <AnimatePresence>
+        {recoveryModalOpen && (
+          <motion.div
+            key="heart-recovery-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-[#181424]/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Giải cứu Tim học tiếp"
+          >
+            <motion.div
+              initial={{ scale: 0.94, y: 12, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.96, opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className={`relative w-full max-w-lg rounded-[24px] sm:rounded-[28px] bg-journal-paper ${theme.journalShellBorder} p-5 sm:p-6 space-y-4 my-auto text-white`}
+            >
+              <JournalCornerVines />
+
+              <div className="relative z-10 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-11 h-11 rounded-2xl bg-[#FF758F] border-[2.5px] border-[#181424] shadow-[0_3px_0_#181424] flex items-center justify-center shrink-0">
+                      <Heart className="w-5 h-5 text-white fill-white" />
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-[#FFCA58]">
+                        {recoveryOutcome === 'exhausted'
+                          ? 'Đã dùng hết lượt giải cứu'
+                          : `Hết Tim · Giải cứu ${heartRecoveriesUsed + (recoveryOutcome === 'passed' ? 0 : 1)}/${MAX_HEART_RECOVERIES_PER_SESSION}`}
+                      </div>
+                      <h2 className="font-cartoon text-lg sm:text-xl font-bold text-white">
+                        {recoveryOutcome === 'passed'
+                          ? 'Hồi +1 Tim thành công!'
+                          : recoveryOutcome === 'exhausted'
+                          ? 'Hết Tim trong phiên này'
+                          : 'Làm 1 câu ôn lỗi sai để hồi Tim'}
+                      </h2>
+                    </div>
+                  </div>
+                </div>
+
+                {recoveryOutcome === 'exhausted' || !recoveryChallenge ? (
+                  <div className="rounded-2xl journal-inner-card p-4 sm:p-5 space-y-4 text-[#181424] dark:text-[#F2EFFA]">
+                    <p className="text-sm font-semibold leading-relaxed text-[#322C4A] dark:text-[#D6D0F0]">
+                      Bạn đã sử dụng hết {MAX_HEART_RECOVERIES_PER_SESSION} lượt giải cứu Tim trong phiên này. Hãy xem tổng kết để củng cố các câu vừa sai hoặc ôn lại bộ từ vựng chủ đề nhé!
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      {onOpenVocabReview && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playTap();
+                            setRecoveryModalOpen(false);
+                            onOpenVocabReview();
+                          }}
+                          className={`flex-1 min-h-[44px] px-4 rounded-xl font-bold text-sm cursor-pointer ${theme.btnSecondary}`}
+                        >
+                          Ôn từ vựng chủ đề
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleEndSessionOutOfHearts}
+                        className={`flex-1 min-h-[44px] px-4 rounded-xl font-cartoon font-bold text-sm cursor-pointer ${theme.btnPrimary}`}
+                      >
+                        Xem tổng kết phiên học
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl journal-inner-card p-4 sm:p-5 space-y-4 text-[#181424] dark:text-[#F2EFFA]">
+                    <div className="rounded-xl bg-[#221E43] border-2 border-[#181424] p-3.5 text-white space-y-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-[#52E09A]">
+                        {recoveryChallenge.sourceLabelVi}
+                      </div>
+                      <p className="text-sm font-bold leading-snug">
+                        {recoveryChallenge.promptVi}
+                      </p>
+                      {recoveryChallenge.questionEn && (
+                        <p className="text-xs sm:text-sm font-semibold text-[#FFCA58] italic">
+                          &ldquo;{recoveryChallenge.questionEn}&rdquo;
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      {recoveryChallenge.options.map((opt, idx) => {
+                        const isRight = idx === recoveryChallenge.correctIndex;
+                        const isChosen = recoverySelectedIdx === idx;
+                        let cls = theme.optionBase;
+                        if (recoveryOutcome !== 'pending') {
+                          if (isRight) {
+                            cls =
+                              'bg-[#45D68E] text-[#112A1E] border-[2.5px] border-[#181424] shadow-[0_3px_0_#181424] font-bold';
+                          } else if (isChosen) {
+                            cls =
+                              'bg-[#F8D3DA] text-[#9E1C36] border-[2.5px] border-[#181424] shadow-[0_3px_0_#181424]';
+                          }
+                        }
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            disabled={recoveryOutcome !== 'pending'}
+                            onClick={() => handleSelectRecoveryOption(idx)}
+                            className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-left text-sm font-bold flex items-center gap-2.5 cursor-pointer disabled:cursor-default ${cls}`}
+                          >
+                            <span className="w-6 h-6 rounded-md bg-[#EAE5F5] dark:bg-[#191A2E] text-[#181424] dark:text-[#FFCA58] border-2 border-[#181424] font-mono-num text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                              {OPTION_LETTERS[idx]}
+                            </span>
+                            <span className="flex-1 leading-snug">{opt}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {recoveryOutcome !== 'pending' && (
+                      <div
+                        className={`rounded-xl p-3 border-2 border-[#181424] text-xs sm:text-sm font-semibold ${
+                          recoveryOutcome === 'passed' ? theme.mintBand : theme.pinkBand
+                        }`}
+                      >
+                        {recoveryChallenge.explanationVi}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-1">
+                      {recoveryOutcome === 'passed' ? (
+                        <button
+                          type="button"
+                          onClick={handleResumeAfterRecovery}
+                          className={`w-full sm:w-auto min-h-[46px] px-6 rounded-xl font-cartoon font-bold text-sm flex items-center justify-center gap-2 cursor-pointer ${theme.btnPrimary}`}
+                        >
+                          <Heart className="w-4 h-4 fill-current" />
+                          <span>Hồi +1 Tim · Học tiếp</span>
+                        </button>
+                      ) : recoveryOutcome === 'failed' ? (
+                        <>
+                          {onOpenVocabReview && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playTap();
+                                setRecoveryModalOpen(false);
+                                onOpenVocabReview();
+                              }}
+                              className={`min-h-[44px] px-4 rounded-xl font-bold text-sm cursor-pointer ${theme.btnSecondary}`}
+                            >
+                              Ôn từ vựng chủ đề
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleEndSessionOutOfHearts}
+                            className={`min-h-[44px] px-5 rounded-xl font-cartoon font-bold text-sm cursor-pointer ${theme.btnPrimary}`}
+                          >
+                            Xem tổng kết phiên học
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleEndSessionOutOfHearts}
+                          className="text-xs font-bold text-[#686187] dark:text-[#ACA6CF] hover:underline self-center sm:self-auto cursor-pointer py-1"
+                        >
+                          Kết thúc phiên và xem tổng kết
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </motion.div>
           </motion.div>
-        </AnimatePresence>
-      </main>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

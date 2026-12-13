@@ -1,29 +1,48 @@
 import { signInWithPopup, signOut, User } from 'firebase/auth';
 import {
+  deleteDoc,
   doc,
   getDoc,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import {
   ActiveBoosts,
   CustomVocabDeck,
+  DailyAntiFarmState,
   EquippedCosmetics,
   GameThemeId,
   LevelId,
+  MistakeRecord,
   ModuleProgress,
+  OtterCharacterId,
   PlayerProgress,
   SkillType,
+  StudyNote,
+  StudyNoteCategory,
   TestAttempt,
+  UserProfileRecord,
   VocabMiniGameId,
   VocabSrsEntry,
 } from '../types/game';
 import { XP_PER_DUCK_COIN } from '../data/duckShopCatalog';
+import { isValidOtterCharacterId } from '../data/otterCharacters';
 import { ensureTodayDailyMissions } from './dailyMissions';
 import { normalizeSequentialUnlockedLevels } from './progression';
-import { createDefaultProgress, getTodayIso, getYesterdayIso } from './storage';
+import {
+  clearStoredProgressForUid,
+  consumeLegacyV1ProgressOnce,
+  createDefaultProgress,
+  getTodayIso,
+  getYesterdayIso,
+  hasAnyPeriodicTestReady,
+  hasStoredProgressForUid,
+  sanitizeDailyAntiFarm,
+  sanitizeStudySecondsMap,
+} from './storage';
 
 export type CloudSyncStatus = 'offline' | 'syncing' | 'synced' | 'error';
 
@@ -34,6 +53,80 @@ const ALLOWED_THEMES: ReadonlySet<GameThemeId> = new Set([
   'tabletop',
   'night_study',
 ]);
+
+const ALLOWED_NOTE_CATEGORIES: ReadonlySet<StudyNoteCategory> = new Set([
+  'vocab',
+  'grammar',
+  'phrase',
+  'tip',
+  'other',
+]);
+
+const ALLOWED_LEVELS: ReadonlySet<LevelId> = new Set(['A1', 'A2', 'B1', 'B2', 'C1']);
+
+const ALLOWED_LEARNER_PROGRESS_KEYS: ReadonlySet<string> = new Set([
+  'ownerId',
+  'xp',
+  'duckCoins',
+  'xpCoinRemainder',
+  'ownedItemIds',
+  'itemCounts',
+  'equippedCosmetics',
+  'activeBoosts',
+  'streakDays',
+  'longestStreakDays',
+  'lastPlayedDate',
+  'lastDailyResetDate',
+  'completedDates',
+  'studySecondsByDate',
+  'dailyXp',
+  'dailyGoalXp',
+  'dailyMissions',
+  'dailyAntiFarm',
+  'unlockedLevels',
+  'freeExploreUnlocked',
+  'moduleProgress',
+  'masteredWordIds',
+  'shadowedPhraseIds',
+  'completedGrammarIds',
+  'completedSkillStudioIds',
+  'mistakeNotebook',
+  'studyNotes',
+  'placementLevel',
+  'placementScorePercent',
+  'placementCompletedIso',
+  'customVocabDecks',
+  'vocabSrs',
+  'vocabGameBestScores',
+  'testHistory',
+  'soundMuted',
+  'theme',
+  'createdAt',
+  'updatedAt',
+]);
+
+function isFirestoreTimestamp(value: unknown): value is Timestamp {
+  return (
+    value instanceof Timestamp ||
+    (typeof value === 'object' &&
+      value !== null &&
+      typeof (value as { seconds?: unknown }).seconds === 'number' &&
+      typeof (value as { nanoseconds?: unknown }).nanoseconds === 'number' &&
+      typeof (value as { toDate?: unknown }).toDate === 'function')
+  );
+}
+
+function needsLegacySchemaRewrite(
+  rawCloudRecord: Record<string, unknown>,
+  uid: string
+): boolean {
+  const hasUnknownKeys = Object.keys(rawCloudRecord).some(
+    (k) => !ALLOWED_LEARNER_PROGRESS_KEYS.has(k)
+  );
+  const hasValidCreatedAt = isFirestoreTimestamp(rawCloudRecord.createdAt);
+  const hasValidOwnerId = rawCloudRecord.ownerId === uid;
+  return hasUnknownKeys || !hasValidCreatedAt || !hasValidOwnerId;
+}
 
 function stripUndefinedDeep<T>(value: T): T {
   if (Array.isArray(value)) {
@@ -55,7 +148,8 @@ function stripUndefinedDeep<T>(value: T): T {
 
 function toSafeInt(val: unknown, min: number, max: number, fallback = min): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(val)));
+  const n = Math.trunc(Math.max(min, Math.min(max, Math.round(val))));
+  return n === 0 ? 0 : n;
 }
 
 function toSafeString(val: unknown, maxLen: number, fallback = ''): string {
@@ -71,18 +165,33 @@ export function sanitizeProgressForFirestore(
   const baseMissions = ensureTodayDailyMissions(
     progress.dailyMissions,
     today,
-    toSafeInt(progress.dailyXp, 0, 100000, 0)
+    toSafeInt(progress.dailyXp, 0, 100000, 0),
+    { allowPeriodicTest: hasAnyPeriodicTestReady(progress) }
   );
+  const safeDailyAntiFarm = sanitizeDailyAntiFarm(progress.dailyAntiFarm, today);
 
   const safeTheme: GameThemeId = ALLOWED_THEMES.has(progress.theme)
     ? progress.theme
     : 'game_lobby';
 
   const safeTestHistory: TestAttempt[] = Array.isArray(progress.testHistory)
-    ? progress.testHistory.slice(0, 30)
+    ? progress.testHistory
+        .filter((t): t is TestAttempt => Boolean(t && typeof t === 'object' && !Array.isArray(t)))
+        .slice(0, 30)
     : [];
 
-  const unlockedFromTests = normalizeSequentialUnlockedLevels(safeTestHistory);
+  const safePlacementLevel: LevelId | '' =
+    progress.placementLevel &&
+    ['A1', 'A2', 'B1', 'B2', 'C1'].includes(progress.placementLevel)
+      ? progress.placementLevel
+      : '';
+  const safePlacementScorePercent = toSafeInt(progress.placementScorePercent, 0, 100, 0);
+  const safePlacementCompletedIso = toSafeString(progress.placementCompletedIso, 40, '');
+
+  const unlockedFromTests = normalizeSequentialUnlockedLevels(
+    safeTestHistory,
+    safePlacementLevel || undefined
+  );
   const safeUnlockedLevels: LevelId[] = unlockedFromTests.length
     ? unlockedFromTests
     : ['A1'];
@@ -95,6 +204,8 @@ export function sanitizeProgressForFirestore(
   )
     .sort()
     .slice(-30);
+
+  const safeStudySecondsByDate = sanitizeStudySecondsMap(progress.studySecondsByDate);
 
   const safeMasteredWordIds = Array.from(
     new Set(
@@ -113,8 +224,74 @@ export function sanitizeProgressForFirestore(
     )
   ).slice(0, 200);
 
+  const safeCompletedGrammarIds = Array.from(
+    new Set(
+      (Array.isArray(progress.completedGrammarIds)
+        ? progress.completedGrammarIds
+        : []
+      ).filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64)
+    )
+  ).slice(0, 100);
+
+  const safeCompletedSkillStudioIds = Array.from(
+    new Set(
+      (Array.isArray(progress.completedSkillStudioIds)
+        ? progress.completedSkillStudioIds
+        : []
+      ).filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64)
+    )
+  ).slice(0, 120);
+
+  const safeMistakeNotebook: MistakeRecord[] = (
+    Array.isArray(progress.mistakeNotebook) ? progress.mistakeNotebook : []
+  )
+    .filter((m): m is MistakeRecord => Boolean(m && typeof m.id === 'string' && typeof m.answerText === 'string'))
+    .slice(0, 60)
+    .map((m) => ({
+      id: toSafeString(m.id, 80),
+      skill: m.skill,
+      levelId: m.levelId,
+      topicId: m.topicId ? toSafeString(m.topicId, 64) : undefined,
+      titleVi: toSafeString(m.titleVi, 120),
+      promptVi: toSafeString(m.promptVi, 260),
+      questionEn: m.questionEn ? toSafeString(m.questionEn, 260) : undefined,
+      answerText: toSafeString(m.answerText, 220),
+      explanationVi: toSafeString(m.explanationVi, 360),
+      wrongCount: toSafeInt(m.wrongCount, 1, 999, 1),
+      masteredStreak: toSafeInt(m.masteredStreak, 0, 20, 0),
+      lastWrongIso: toSafeString(m.lastWrongIso, 40),
+      nextReviewIso: toSafeString(m.nextReviewIso, 40),
+    }));
+
+  const safeStudyNotes: StudyNote[] = (
+    Array.isArray(progress.studyNotes) ? progress.studyNotes : []
+  )
+    .filter(
+      (n): n is StudyNote =>
+        Boolean(
+          n &&
+            typeof n.id === 'string' &&
+            n.id.trim().length > 0 &&
+            (typeof n.title === 'string' || typeof n.content === 'string')
+        )
+    )
+    .slice(0, 100)
+    .map((n) => ({
+      id: toSafeString(n.id, 64),
+      title: toSafeString(n.title, 100),
+      content: toSafeString(n.content, 1000),
+      category: ALLOWED_NOTE_CATEGORIES.has(n.category) ? n.category : 'other',
+      levelId: n.levelId && ALLOWED_LEVELS.has(n.levelId) ? n.levelId : undefined,
+      sourceContext: n.sourceContext ? toSafeString(n.sourceContext, 100) : undefined,
+      pinned: Boolean(n.pinned),
+      createdAtIso: toSafeString(n.createdAtIso, 40),
+      updatedAtIso: toSafeString(n.updatedAtIso, 40),
+    }));
+
   const safeCustomDecks: CustomVocabDeck[] = Array.isArray(progress.customVocabDecks)
-    ? progress.customVocabDecks.slice(0, 25)
+    ? progress.customVocabDecks
+        .filter((d): d is CustomVocabDeck => Boolean(d && typeof d === 'object' && !Array.isArray(d)))
+        .slice(0, 25)
     : [];
 
   const safeModuleEntries = Object.entries(progress.moduleProgress ?? {}).slice(0, 100);
@@ -207,17 +384,26 @@ export function sanitizeProgressForFirestore(
     lastPlayedDate: toSafeString(progress.lastPlayedDate, 16, ''),
     lastDailyResetDate: toSafeString(progress.lastDailyResetDate, 16, today),
     completedDates: safeCompletedDates,
+    studySecondsByDate: safeStudySecondsByDate,
     dailyXp: toSafeInt(progress.dailyXp, 0, 100000, 0),
     dailyGoalXp: toSafeInt(progress.dailyGoalXp, 50, 1000, 150),
     dailyMissions: {
       dateIso: toSafeString(baseMissions.dateIso, 16, today),
       missions: baseMissions.missions.slice(0, 10),
     },
+    dailyAntiFarm: safeDailyAntiFarm,
     unlockedLevels: safeUnlockedLevels,
     freeExploreUnlocked: false,
     moduleProgress: safeModuleProgress,
     masteredWordIds: safeMasteredWordIds,
     shadowedPhraseIds: safeShadowedPhraseIds,
+    completedGrammarIds: safeCompletedGrammarIds,
+    completedSkillStudioIds: safeCompletedSkillStudioIds,
+    mistakeNotebook: safeMistakeNotebook,
+    studyNotes: safeStudyNotes,
+    placementLevel: safePlacementLevel,
+    placementScorePercent: safePlacementScorePercent,
+    placementCompletedIso: safePlacementCompletedIso,
     customVocabDecks: safeCustomDecks,
     vocabSrs: safeVocabSrs,
     vocabGameBestScores: safeGameScores,
@@ -245,6 +431,14 @@ export function mergeLearnerProgress(
     .filter((d) => typeof d === 'string' && d.length > 0)
     .sort()
     .slice(-30);
+
+  const localStudyMap = sanitizeStudySecondsMap(local.studySecondsByDate);
+  const cloudStudyMap = sanitizeStudySecondsMap(cloudRaw.studySecondsByDate);
+  const mergedStudySecondsRaw: Record<string, number> = { ...cloudStudyMap };
+  Object.entries(localStudyMap).forEach(([dateKey, sec]) => {
+    mergedStudySecondsRaw[dateKey] = Math.max(mergedStudySecondsRaw[dateKey] ?? 0, sec);
+  });
+  const mergedStudySecondsByDate = sanitizeStudySecondsMap(mergedStudySecondsRaw);
 
   const lastPlayedDate = [local.lastPlayedDate ?? '', cloudRaw.lastPlayedDate ?? '']
     .filter(Boolean)
@@ -322,10 +516,38 @@ export function mergeLearnerProgress(
     mergedGameScores[key] = Math.max(mergedGameScores[key] ?? 0, score ?? 0);
   });
 
+  const localAntiFarm = sanitizeDailyAntiFarm(local.dailyAntiFarm, today);
+  const cloudAntiFarm = sanitizeDailyAntiFarm(cloudRaw.dailyAntiFarm, today);
+  const mergedReviewCounts: Record<string, number> = {
+    ...cloudAntiFarm.reviewSkillCounts,
+  };
+  Object.entries(localAntiFarm.reviewSkillCounts).forEach(([k, v]) => {
+    mergedReviewCounts[k] = Math.max(mergedReviewCounts[k] ?? 0, v);
+  });
+  const mergedDailyAntiFarm: DailyAntiFarmState = {
+    dateIso: today,
+    creditedVocabMasterIds: Array.from(
+      new Set([
+        ...cloudAntiFarm.creditedVocabMasterIds,
+        ...localAntiFarm.creditedVocabMasterIds,
+      ])
+    ).slice(0, 200),
+    creditedSrsWordIds: Array.from(
+      new Set([
+        ...cloudAntiFarm.creditedSrsWordIds,
+        ...localAntiFarm.creditedSrsWordIds,
+      ])
+    ).slice(0, 300),
+    reviewSkillCounts: Object.fromEntries(
+      Object.entries(mergedReviewCounts).slice(0, 100)
+    ),
+  };
+
   const baseDailyMissions = ensureTodayDailyMissions(
     cloudRaw.dailyMissions ?? local.dailyMissions,
     today,
-    dailyXp
+    dailyXp,
+    { allowPeriodicTest: hasAnyPeriodicTestReady(local) }
   );
   // Keep higher mission progress if both are from today
   if (local.dailyMissions?.dateIso === today && cloudRaw.dailyMissions?.dateIso === today) {
@@ -383,6 +605,48 @@ export function mergeLearnerProgress(
       ? local.xpCoinRemainder ?? mergedXp % XP_PER_DUCK_COIN
       : Math.max(local.xpCoinRemainder ?? 0, cloudRaw.xpCoinRemainder) % XP_PER_DUCK_COIN;
 
+  const placementOrder: LevelId[] = ['A1', 'A2', 'B1', 'B2', 'C1'];
+  const localPlacement =
+    local.placementLevel && placementOrder.includes(local.placementLevel)
+      ? local.placementLevel
+      : undefined;
+  const cloudPlacementRaw = (cloudRaw.placementLevel as string | undefined) ?? '';
+  const cloudPlacement =
+    cloudPlacementRaw && placementOrder.includes(cloudPlacementRaw as LevelId)
+      ? (cloudPlacementRaw as LevelId)
+      : undefined;
+  const mergedPlacementLevel: LevelId | undefined =
+    localPlacement && cloudPlacement
+      ? placementOrder.indexOf(localPlacement) >= placementOrder.indexOf(cloudPlacement)
+        ? localPlacement
+        : cloudPlacement
+      : localPlacement ?? cloudPlacement;
+
+  const mistakeMap = new Map<string, MistakeRecord>();
+  [...(cloudRaw.mistakeNotebook ?? []), ...(local.mistakeNotebook ?? [])].forEach((m) => {
+    if (!m || !m.id) return;
+    const prev = mistakeMap.get(m.id);
+    if (!prev || m.lastWrongIso > prev.lastWrongIso) {
+      mistakeMap.set(m.id, m);
+    }
+  });
+  const mergedMistakeNotebook = Array.from(mistakeMap.values()).slice(0, 60);
+
+  const noteMap = new Map<string, StudyNote>();
+  [...(cloudRaw.studyNotes ?? []), ...(local.studyNotes ?? [])].forEach((n) => {
+    if (!n || !n.id) return;
+    const prev = noteMap.get(n.id);
+    if (!prev || (n.updatedAtIso ?? '') > (prev.updatedAtIso ?? '')) {
+      noteMap.set(n.id, n);
+    }
+  });
+  const mergedStudyNotes = Array.from(noteMap.values())
+    .sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return (b.updatedAtIso ?? '').localeCompare(a.updatedAtIso ?? '');
+    })
+    .slice(0, 100);
+
   return {
     ...defaults,
     xp: mergedXp,
@@ -397,10 +661,12 @@ export function mergeLearnerProgress(
     lastPlayedDate,
     lastDailyResetDate: today,
     completedDates: mergedCompletedDates,
+    studySecondsByDate: mergedStudySecondsByDate,
     dailyXp,
     dailyGoalXp: local.xp > 0 ? local.dailyGoalXp : (cloudRaw.dailyGoalXp ?? local.dailyGoalXp),
     dailyMissions: baseDailyMissions,
-    unlockedLevels: normalizeSequentialUnlockedLevels(mergedTests),
+    dailyAntiFarm: mergedDailyAntiFarm,
+    unlockedLevels: normalizeSequentialUnlockedLevels(mergedTests, mergedPlacementLevel),
     freeExploreUnlocked: false,
     moduleProgress: mergedModules,
     masteredWordIds: Array.from(
@@ -409,6 +675,27 @@ export function mergeLearnerProgress(
     shadowedPhraseIds: Array.from(
       new Set([...(cloudRaw.shadowedPhraseIds ?? []), ...(local.shadowedPhraseIds ?? [])])
     ).slice(0, 200),
+    completedGrammarIds: Array.from(
+      new Set([...(cloudRaw.completedGrammarIds ?? []), ...(local.completedGrammarIds ?? [])])
+    ).slice(0, 100),
+    completedSkillStudioIds: Array.from(
+      new Set([
+        ...(cloudRaw.completedSkillStudioIds ?? []),
+        ...(local.completedSkillStudioIds ?? []),
+      ])
+    ).slice(0, 120),
+    mistakeNotebook: mergedMistakeNotebook,
+    studyNotes: mergedStudyNotes,
+    placementLevel: mergedPlacementLevel,
+    placementScorePercent: Math.max(
+      local.placementScorePercent ?? 0,
+      cloudRaw.placementScorePercent ?? 0
+    ) || undefined,
+    placementCompletedIso:
+      [local.placementCompletedIso ?? '', cloudRaw.placementCompletedIso ?? '']
+        .filter(Boolean)
+        .sort()
+        .pop() || undefined,
     customVocabDecks: Array.from(deckMap.values()).slice(0, 25),
     vocabSrs: mergedSrs,
     vocabGameBestScores: mergedGameScores,
@@ -427,10 +714,17 @@ export async function signOutFromCloud(): Promise<void> {
   await signOut(auth);
 }
 
-export async function ensureUserProfile(user: User): Promise<void> {
+export const LEARNER_NAME_MIN_LEN = 2;
+export const LEARNER_NAME_MAX_LEN = 40;
+
+export function sanitizeLearnerName(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, LEARNER_NAME_MAX_LEN);
+}
+
+export async function ensureUserProfile(user: User): Promise<UserProfileRecord> {
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
-  const safeDisplayName = toSafeString(
+  const safeGoogleName = toSafeString(
     user.displayName?.trim() || 'Học viên OfficeQuest',
     100,
     'Học viên OfficeQuest'
@@ -448,7 +742,10 @@ export async function ensureUserProfile(user: User): Promise<void> {
     try {
       await setDoc(ref, {
         uid: user.uid,
-        displayName: safeDisplayName,
+        displayName: safeGoogleName,
+        learnerName: '',
+        otterCharacterId: '',
+        onboardingCompleted: false,
         photoUrl: safePhotoUrl,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -456,14 +753,59 @@ export async function ensureUserProfile(user: User): Promise<void> {
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, path);
     }
-    return;
+    return {
+      uid: user.uid,
+      displayName: safeGoogleName,
+      learnerName: '',
+      otterCharacterId: '',
+      onboardingCompleted: false,
+      photoUrl: safePhotoUrl,
+    };
   }
 
-  const existing = snap.data();
-  if (existing.displayName !== safeDisplayName || existing.photoUrl !== safePhotoUrl) {
+  const existing = snap.data() as Record<string, unknown>;
+  const hasOnboardingFlag = typeof existing.onboardingCompleted === 'boolean';
+  const existingLearnerName =
+    typeof existing.learnerName === 'string' ? existing.learnerName.trim() : '';
+  const existingOtterId = isValidOtterCharacterId(existing.otterCharacterId)
+    ? existing.otterCharacterId
+    : '';
+  const isCompleted =
+    existing.onboardingCompleted === true &&
+    existingLearnerName.length >= LEARNER_NAME_MIN_LEN &&
+    existingOtterId !== '';
+
+  if (isCompleted) {
+    // Only refresh photoUrl after onboarding — locked learnerName & otterCharacterId remain immutable
+    if (existing.photoUrl !== safePhotoUrl) {
+      try {
+        await updateDoc(ref, {
+          photoUrl: safePhotoUrl,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    }
+    return {
+      uid: user.uid,
+      displayName: existingLearnerName,
+      learnerName: existingLearnerName,
+      otterCharacterId: existingOtterId,
+      onboardingCompleted: true,
+      photoUrl: safePhotoUrl,
+    };
+  }
+
+  // Not yet onboarded (either new schema with onboardingCompleted: false or legacy doc)
+  if (
+    hasOnboardingFlag &&
+    existing.onboardingCompleted === false &&
+    (existing.displayName !== safeGoogleName || existing.photoUrl !== safePhotoUrl)
+  ) {
     try {
       await updateDoc(ref, {
-        displayName: safeDisplayName,
+        displayName: safeGoogleName,
         photoUrl: safePhotoUrl,
         updatedAt: serverTimestamp(),
       });
@@ -471,13 +813,109 @@ export async function ensureUserProfile(user: User): Promise<void> {
       handleFirestoreError(error, OperationType.UPDATE, path);
     }
   }
+
+  return {
+    uid: user.uid,
+    displayName: safeGoogleName,
+    learnerName: '',
+    otterCharacterId: '',
+    onboardingCompleted: false,
+    photoUrl: safePhotoUrl,
+  };
+}
+
+export async function completeLearnerOnboarding(
+  user: User,
+  input: { learnerName: string; otterCharacterId: OtterCharacterId }
+): Promise<UserProfileRecord> {
+  const cleanName = sanitizeLearnerName(input.learnerName);
+  if (cleanName.length < LEARNER_NAME_MIN_LEN || cleanName.length > LEARNER_NAME_MAX_LEN) {
+    throw new Error('Tên học viên cần từ 2 đến 40 ký tự.');
+  }
+  if (!isValidOtterCharacterId(input.otterCharacterId)) {
+    throw new Error('Nhân vật rái cá không hợp lệ.');
+  }
+
+  const path = `users/${user.uid}`;
+  const ref = doc(db, 'users', user.uid);
+  const safePhotoUrl = toSafeString(user.photoURL ?? '', 500, '');
+
+  let snap;
+  try {
+    snap = await getDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (snap.exists()) {
+    const existing = snap.data() as Record<string, unknown>;
+    if (
+      existing.onboardingCompleted === true &&
+      typeof existing.learnerName === 'string' &&
+      existing.learnerName.trim().length >= LEARNER_NAME_MIN_LEN &&
+      isValidOtterCharacterId(existing.otterCharacterId)
+    ) {
+      // Already completed once — honor terminal immutability lock
+      return {
+        uid: user.uid,
+        displayName: existing.learnerName.trim(),
+        learnerName: existing.learnerName.trim(),
+        otterCharacterId: existing.otterCharacterId,
+        onboardingCompleted: true,
+        photoUrl: typeof existing.photoUrl === 'string' ? existing.photoUrl : safePhotoUrl,
+      };
+    }
+
+    try {
+      await updateDoc(ref, {
+        displayName: cleanName,
+        learnerName: cleanName,
+        otterCharacterId: input.otterCharacterId,
+        onboardingCompleted: true,
+        onboardingCompletedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    try {
+      await setDoc(ref, {
+        uid: user.uid,
+        displayName: cleanName,
+        learnerName: cleanName,
+        otterCharacterId: input.otterCharacterId,
+        onboardingCompleted: true,
+        onboardingCompletedAt: serverTimestamp(),
+        photoUrl: safePhotoUrl,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  return {
+    uid: user.uid,
+    displayName: cleanName,
+    learnerName: cleanName,
+    otterCharacterId: input.otterCharacterId,
+    onboardingCompleted: true,
+    photoUrl: safePhotoUrl,
+  };
 }
 
 export async function loadAndSyncOnSignIn(
   user: User,
   localProgress: PlayerProgress
-): Promise<{ progress: PlayerProgress; hasCloudDoc: boolean; snapshotSignature: string }> {
-  await ensureUserProfile(user);
+): Promise<{
+  profile: UserProfileRecord;
+  progress: PlayerProgress;
+  hasCloudDoc: boolean;
+  snapshotSignature: string;
+}> {
+  const profile = await ensureUserProfile(user);
 
   const path = `learnerProgress/${user.uid}`;
   const ref = doc(db, 'learnerProgress', user.uid);
@@ -490,7 +928,15 @@ export async function loadAndSyncOnSignIn(
   }
 
   if (!snap.exists()) {
-    const initialSanitized = sanitizeProgressForFirestore(user.uid, localProgress);
+    // Only migrate legacy v1 local cache once if this user has no v2 UID cache and no cloud doc yet
+    let seedLocal = localProgress;
+    if (!hasStoredProgressForUid(user.uid) && localProgress.xp === 0) {
+      const legacy = consumeLegacyV1ProgressOnce();
+      if (legacy) {
+        seedLocal = legacy;
+      }
+    }
+    const initialSanitized = sanitizeProgressForFirestore(user.uid, seedLocal);
     try {
       await setDoc(ref, {
         ...initialSanitized,
@@ -501,17 +947,28 @@ export async function loadAndSyncOnSignIn(
       handleFirestoreError(error, OperationType.CREATE, path);
     }
     return {
-      progress: mergeLearnerProgress(localProgress, null),
+      profile,
+      progress: mergeLearnerProgress(seedLocal, null),
       hasCloudDoc: true,
       snapshotSignature: JSON.stringify(initialSanitized),
     };
   }
 
-  const cloudData = snap.data() as Partial<PlayerProgress>;
+  const rawCloudRecord = snap.data() as Record<string, unknown>;
+  const cloudData = rawCloudRecord as Partial<PlayerProgress>;
+  const requiresLegacyRewrite = needsLegacySchemaRewrite(rawCloudRecord, user.uid);
+  const hasValidCreatedAt = isFirestoreTimestamp(rawCloudRecord.createdAt);
   const merged = mergeLearnerProgress(localProgress, cloudData);
+  // Ensure readiness-aware daily missions are accurate for the fully merged progress
+  merged.dailyMissions = ensureTodayDailyMissions(
+    merged.dailyMissions,
+    getTodayIso(),
+    merged.dailyXp,
+    { allowPeriodicTest: hasAnyPeriodicTestReady(merged) }
+  );
   const sanitizedMerged = sanitizeProgressForFirestore(user.uid, merged);
 
-  // Only write back if local progress enriched cloud data
+  // Only write back if local progress enriched cloud data or schema needs backfill/cleanup
   const cloudNormalized = sanitizeProgressForFirestore(
     user.uid,
     mergeLearnerProgress(createDefaultProgress(), cloudData)
@@ -519,19 +976,48 @@ export async function loadAndSyncOnSignIn(
   const mergedSig = JSON.stringify(sanitizedMerged);
   const cloudSig = JSON.stringify(cloudNormalized);
 
-  if (mergedSig !== cloudSig || cloudData.duckCoins === undefined) {
-    const { ownerId: _ownerId, ...mutableFields } = sanitizedMerged;
+  if (
+    mergedSig !== cloudSig ||
+    requiresLegacyRewrite ||
+    cloudData.duckCoins === undefined ||
+    cloudData.completedGrammarIds === undefined ||
+    cloudData.completedSkillStudioIds === undefined ||
+    cloudData.mistakeNotebook === undefined ||
+    cloudData.studyNotes === undefined ||
+    cloudData.placementLevel === undefined ||
+    cloudData.studySecondsByDate === undefined ||
+    cloudData.dailyAntiFarm === undefined
+  ) {
     try {
-      await updateDoc(ref, {
-        ...mutableFields,
-        updatedAt: serverTimestamp(),
-      });
+      if (requiresLegacyRewrite) {
+        // Atomic full-document rewrite strips any deprecated legacy keys & repairs createdAt/ownerId
+        await setDoc(ref, {
+          ...sanitizedMerged,
+          createdAt: hasValidCreatedAt ? rawCloudRecord.createdAt : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const { ownerId: _ownerId, ...mutableFields } = sanitizedMerged;
+        await updateDoc(ref, {
+          ...mutableFields,
+          updatedAt: serverTimestamp(),
+        });
+      }
     } catch (error) {
+      console.warn('LearnerProgress sync diagnostic (keys only):', {
+        requiresLegacyRewrite,
+        hasValidCreatedAt,
+        existingKeys: Object.keys(rawCloudRecord).sort(),
+        unknownKeys: Object.keys(rawCloudRecord).filter(
+          (k) => !ALLOWED_LEARNER_PROGRESS_KEYS.has(k)
+        ),
+      });
       handleFirestoreError(error, OperationType.UPDATE, path);
     }
   }
 
   return {
+    profile,
     progress: merged,
     hasCloudDoc: true,
     snapshotSignature: mergedSig,
@@ -556,6 +1042,35 @@ export async function persistProgressToCloud(
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
+      const code = (error as { code?: string })?.code ?? '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
+        // One-time self-healing check in case cloud doc has legacy keys or invalid createdAt/ownerId
+        try {
+          const snap = await getDoc(ref);
+          if (!snap.exists()) {
+            await setDoc(ref, {
+              ...sanitized,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            return { snapshotSignature };
+          }
+          const rawExisting = snap.data() as Record<string, unknown>;
+          if (needsLegacySchemaRewrite(rawExisting, uid)) {
+            await setDoc(ref, {
+              ...sanitized,
+              createdAt: isFirestoreTimestamp(rawExisting.createdAt)
+                ? rawExisting.createdAt
+                : serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            return { snapshotSignature };
+          }
+        } catch {
+          // Fall through to report original error via handleFirestoreError
+        }
+      }
       handleFirestoreError(error, OperationType.UPDATE, path);
     }
   } else {
@@ -571,4 +1086,30 @@ export async function persistProgressToCloud(
   }
 
   return { snapshotSignature };
+}
+
+export async function deleteAllLearnerCloudData(user: User): Promise<void> {
+  const uid = user.uid;
+  const progressPath = `learnerProgress/${uid}`;
+  const userPath = `users/${uid}`;
+
+  try {
+    await deleteDoc(doc(db, 'learnerProgress', uid));
+  } catch (error) {
+    const code = (error as { code?: string })?.code ?? '';
+    if (code !== 'not-found') {
+      handleFirestoreError(error, OperationType.DELETE, progressPath);
+    }
+  }
+
+  try {
+    await deleteDoc(doc(db, 'users', uid));
+  } catch (error) {
+    const code = (error as { code?: string })?.code ?? '';
+    if (code !== 'not-found') {
+      handleFirestoreError(error, OperationType.DELETE, userPath);
+    }
+  }
+
+  clearStoredProgressForUid(uid);
 }

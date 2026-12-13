@@ -9,7 +9,7 @@ export const EXPANSION_TOPICS_B2_C1: TopicModule[] = [
     titleEn: 'Data Storytelling & Pitches',
     subtitleVi: 'Trình bày biểu đồ thuyết phục, nêu bật xu hướng tăng trưởng và thuyết phục cấp quản lý phê duyệt dự án.',
     roleTitleVi: 'Thuyết trình chiến lược',
-    imageUrl: '/src/assets/images/lobby_card_challenge_1796618871468.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     vocab: [
       {
         id: 'v_benchmark',
@@ -375,7 +375,7 @@ export const EXPANSION_TOPICS_B2_C1: TopicModule[] = [
     titleEn: 'Hiring Panels & Conflict Resolution',
     subtitleVi: 'Đặt câu hỏi hành vi (STAR), đánh giá ứng viên khách quan và điều hòa xung đột giữa các phòng ban.',
     roleTitleVi: 'Quản lý nhân sự',
-    imageUrl: '/src/assets/images/duck_lesson_meeting_call_1796958898527.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     vocab: [
       {
         id: 'v_mediator',
@@ -746,7 +746,7 @@ export const EXPANSION_TOPICS_B2_C1: TopicModule[] = [
     titleEn: 'M&A Due Diligence & Compliance',
     subtitleVi: 'Thẩm định rủi ro pháp lý – tài chính, bảo vệ điều khoản bồi hoàn và hợp nhất tổ chức sau thương vụ.',
     roleTitleVi: 'Pháp chế & M&A',
-    imageUrl: '/src/assets/images/duck_lesson_negotiation_deal_1796958902371.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     vocab: [
       {
         id: 'v_due_diligence',
@@ -1117,7 +1117,7 @@ export const EXPANSION_TOPICS_B2_C1: TopicModule[] = [
     titleEn: 'Change Management & Vision',
     subtitleVi: 'Dẫn dắt tái cấu trúc, truyền thông minh bạch khi chuyển đổi mô hình và củng cố niềm tin đội ngũ.',
     roleTitleVi: 'Chuyển đổi tổ chức',
-    imageUrl: '/src/assets/images/duck_lesson_tech_analytics_1796958902454.jpg',
+    imageUrl: '/src/assets/images/otter_tech_analytics_1797083421598.jpg',
     vocab: [
       {
         id: 'v_restructuring',

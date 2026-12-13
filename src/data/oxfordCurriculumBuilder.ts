@@ -8,6 +8,10 @@ import {
   VocabItem,
 } from '../types/game';
 import { OFFICE_TOPIC_MAP, OXFORD_3000_VOCAB } from './oxford3000/index';
+import { EXTRA_SITUATIONAL_TOPIC_SPECS } from './extraSituationalTopics';
+
+export const TOPICS_PER_LEVEL = 20;
+export const WORDS_PER_TOPIC = 15;
 
 /**
  * Maps each of the 15 handcrafted flagship topics to its matching (levelId, officeCategory)
@@ -335,16 +339,16 @@ interface SituationalTopicSpec {
 }
 
 const CATEGORY_IMAGE_MAP: Record<OfficeTopicId, string> = {
-  office_communication: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
-  office_management: '/src/assets/images/duck_lesson_meeting_call_1796958898527.jpg',
-  office_hr: '/src/assets/images/lobby_card_campaign_1796618871184.jpg',
-  office_business: '/src/assets/images/duck_lesson_negotiation_deal_1796958902371.jpg',
-  office_tech: '/src/assets/images/duck_lesson_tech_analytics_1796958902454.jpg',
-  office_docs: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
-  office_time_travel: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
-  office_daily_life: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
-  office_society_law: '/src/assets/images/duck_lesson_negotiation_deal_1796958902371.jpg',
-  office_grammar_core: '/src/assets/images/lobby_card_oxford_1796618870895.jpg',
+  office_communication: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
+  office_management: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
+  office_hr: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
+  office_business: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
+  office_tech: '/src/assets/images/otter_tech_analytics_1797083421598.jpg',
+  office_docs: '/src/assets/images/otter_study_library_1797083417738.jpg',
+  office_time_travel: '/src/assets/images/otter_study_library_1797083417738.jpg',
+  office_daily_life: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
+  office_society_law: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
+  office_grammar_core: '/src/assets/images/otter_study_library_1797083417738.jpg',
 };
 
 /**
@@ -706,7 +710,7 @@ const SITUATIONAL_TOPIC_SPECS: SituationalTopicSpec[] = [
     titleEn: 'Crisis Briefing & Board Rhetoric',
     subtitleVi: 'Điều phối thông điệp nhất quán trước hội đồng quản trị và công chúng trong biến cố lớn.',
     roleTitleVi: 'Giám đốc Truyền thông Điều hành',
-    imageUrl: '/src/assets/images/lobby_card_challenge_1796618871468.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     speakerRole: 'Victoria · Chief Communications Officer',
     memoSender: 'Từ: Executive Communications',
   },
@@ -718,7 +722,7 @@ const SITUATIONAL_TOPIC_SPECS: SituationalTopicSpec[] = [
     titleEn: 'Capital Strategy & Margin Resilience',
     subtitleVi: 'Phân bổ vốn chiến lược, bảo vệ dòng tiền dài hạn và thương lượng với quỹ đầu tư.',
     roleTitleVi: 'Giám đốc Tài chính (CFO)',
-    imageUrl: '/src/assets/images/duck_lesson_negotiation_deal_1796958902371.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     speakerRole: 'Arthur · Chief Financial Officer',
     memoSender: 'Từ: Capital Allocation Committee',
   },
@@ -754,7 +758,7 @@ const SITUATIONAL_TOPIC_SPECS: SituationalTopicSpec[] = [
     titleEn: 'Market Cycles & Global Roadshows',
     subtitleVi: 'Hoạch định lộ trình mở rộng đa quốc gia theo chu kỳ kinh tế và lịch trình gặp cổ đông lớn.',
     roleTitleVi: 'Điều hành Thị trường Quốc tế',
-    imageUrl: '/src/assets/images/lobby_card_challenge_1796618871468.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     speakerRole: 'Claire · Global Expansion VP',
     memoSender: 'Từ: Investor Roadshow Desk',
   },
@@ -1211,67 +1215,130 @@ export function getOxfordSliceForTopic(
   return getLevelVocabPool(levelId).filter((w) => w.officeCategory === officeCategory);
 }
 
+const ORDERED_LEVELS: LevelId[] = ['A1', 'A2', 'B1', 'B2', 'C1'];
+
 /**
- * Merges a flagship TopicModule's crafted vocabulary with its paired (levelId, officeCategory)
- * Oxford 3000 + C1 Business words while avoiding duplicate card words in the same deck
- * and preserving every single Oxford ID inside TOPICS.
+ * Builds the complete 100-topic CEFR curriculum (exactly 20 topics per level A1–C1),
+ * guaranteeing that EVERY SINGLE TOPIC receives exactly 15 unique vocabulary cards
+ * with English & Vietnamese workplace examples and zero duplicate words within a level.
  */
-export function attachOxfordVocabToFlagshipTopic(topic: TopicModule): TopicModule {
-  const pair = FLAGSHIP_TOPIC_OXFORD_PAIR[topic.id];
-  if (!pair) return topic;
+export function buildFullCurriculumTopics(flagshipTopics: TopicModule[]): TopicModule[] {
+  const allTopics: TopicModule[] = [];
 
-  const oxfordSlice = getOxfordSliceForTopic(pair.levelId, pair.officeCategory);
-  if (oxfordSlice.length === 0) return topic;
+  for (const levelId of ORDERED_LEVELS) {
+    const usedWordsInLevel = new Set<string>();
+    const levelPool = getLevelVocabPool(levelId);
 
-  const craftByWordLow = new Map<string, VocabItem>();
-  for (const item of topic.vocab) {
-    craftByWordLow.set(item.word.trim().toLowerCase(), item);
+    const allocateExact15Words = (
+      officeCategory: OfficeTopicId,
+      preferredCrafted: VocabItem[] = []
+    ): VocabItem[] => {
+      const categoryPool = getOxfordSliceForTopic(levelId, officeCategory);
+      const categoryByWord = new Map<string, VocabItem>();
+      for (const item of categoryPool) {
+        const key = item.word.trim().toLowerCase();
+        if (!categoryByWord.has(key)) {
+          categoryByWord.set(key, item);
+        }
+      }
+
+      const chosen: VocabItem[] = [];
+
+      const tryAdd = (raw: VocabItem, preferCraftedFields: boolean) => {
+        if (chosen.length >= WORDS_PER_TOPIC) return;
+        const wordClean = raw.word.trim();
+        const key = wordClean.toLowerCase();
+        if (
+          !wordClean ||
+          usedWordsInLevel.has(key) ||
+          !raw.meaningVi?.trim() ||
+          !raw.exampleEn?.trim() ||
+          !raw.exampleVi?.trim()
+        ) {
+          return;
+        }
+
+        let finalItem: VocabItem = raw;
+        if (preferCraftedFields) {
+          const canonical = categoryByWord.get(key);
+          if (canonical) {
+            finalItem = {
+              ...canonical,
+              ipa: raw.ipa || canonical.ipa,
+              tipVi: raw.tipVi || canonical.tipVi,
+              exampleEn: raw.exampleEn || canonical.exampleEn,
+              exampleVi: raw.exampleVi || canonical.exampleVi,
+              imageUrl: raw.imageUrl ?? canonical.imageUrl,
+            };
+          } else {
+            finalItem = {
+              ...raw,
+              cefrLevel: raw.cefrLevel ?? levelId,
+              officeCategory: raw.officeCategory ?? officeCategory,
+            };
+          }
+        }
+
+        usedWordsInLevel.add(key);
+        chosen.push(finalItem);
+      };
+
+      // 1. Keep handcrafted flagship vocabulary first
+      for (const item of preferredCrafted) {
+        tryAdd(item, true);
+      }
+
+      // 2. Fill remaining slots up to 15 from the matching (level, category) pool
+      for (const item of categoryPool) {
+        if (chosen.length >= WORDS_PER_TOPIC) break;
+        tryAdd(item, false);
+      }
+
+      // 3. Safety fallback: pull from same-level pool if a bucket ever had fewer unused items
+      if (chosen.length < WORDS_PER_TOPIC) {
+        for (const item of levelPool) {
+          if (chosen.length >= WORDS_PER_TOPIC) break;
+          tryAdd(item, false);
+        }
+      }
+
+      return chosen;
+    };
+
+    // Pass 1: 3 Flagship handcrafted topics for this level (preserving handcrafted exercises)
+    const levelFlagships = flagshipTopics.filter((t) => t.levelId === levelId);
+    for (const topic of levelFlagships) {
+      const pair = FLAGSHIP_TOPIC_OXFORD_PAIR[topic.id];
+      const category: OfficeTopicId = pair?.officeCategory ?? 'office_communication';
+      const exactVocab = allocateExact15Words(category, topic.vocab);
+      allTopics.push({
+        ...topic,
+        vocab: exactVocab,
+      });
+    }
+
+    // Pass 2: 7 core situational topics + 10 expansion situational topics = 17 situational topics
+    // Total per level = 3 flagship + 7 core situational + 10 expansion = 20 topics!
+    const levelSpecs: SituationalTopicSpec[] = [
+      ...SITUATIONAL_TOPIC_SPECS.filter((s) => s.levelId === levelId),
+      ...EXTRA_SITUATIONAL_TOPIC_SPECS.filter((s) => s.levelId === levelId),
+    ];
+
+    for (const spec of levelSpecs) {
+      const exactVocab = allocateExact15Words(spec.officeCategory);
+      allTopics.push({
+        id: spec.id,
+        levelId: spec.levelId,
+        titleVi: spec.titleVi,
+        titleEn: spec.titleEn,
+        subtitleVi: spec.subtitleVi,
+        roleTitleVi: spec.roleTitleVi,
+        imageUrl: spec.imageUrl,
+        vocab: exactVocab,
+        exercises: buildSituationalExercises(spec, exactVocab, levelPool),
+      });
+    }
   }
 
-  const oxfordWordsLow = new Set(
-    oxfordSlice.map((w) => w.word.trim().toLowerCase())
-  );
-
-  // Keep crafted items whose word doesn't collide with an Oxford item in the same slice
-  const keptCraft = topic.vocab.filter(
-    (v) => !oxfordWordsLow.has(v.word.trim().toLowerCase())
-  );
-
-  // If a crafted item had exact word overlap (e.g. C1 'Mitigate', 'Cohesion', 'Empower'),
-  // preserve its rich IPA / tipVi / imageUrl on top of the canonical Oxford item ID.
-  const mergedOxford = oxfordSlice.map((ox) => {
-    const overlap = craftByWordLow.get(ox.word.trim().toLowerCase());
-    if (!overlap) return ox;
-    return {
-      ...ox,
-      ipa: overlap.ipa || ox.ipa,
-      tipVi: overlap.tipVi || ox.tipVi,
-      imageUrl: overlap.imageUrl ?? ox.imageUrl,
-    };
-  });
-
-  return {
-    ...topic,
-    vocab: [...keptCraft, ...mergedOxford],
-  };
+  return allTopics;
 }
-
-/**
- * Built array of 35 situational workplace TopicModules (7 per CEFR level A1-C1),
- * weaving all remaining Oxford 3000 & C1 Business vocabulary into 5-skill missions.
- */
-export const OXFORD_SITUATIONAL_TOPICS: TopicModule[] = SITUATIONAL_TOPIC_SPECS.map((spec) => {
-  const topicVocab = getOxfordSliceForTopic(spec.levelId, spec.officeCategory);
-  const levelPool = getLevelVocabPool(spec.levelId);
-  return {
-    id: spec.id,
-    levelId: spec.levelId,
-    titleVi: spec.titleVi,
-    titleEn: spec.titleEn,
-    subtitleVi: spec.subtitleVi,
-    roleTitleVi: spec.roleTitleVi,
-    imageUrl: spec.imageUrl,
-    vocab: topicVocab,
-    exercises: buildSituationalExercises(spec, topicVocab, levelPool),
-  };
-});

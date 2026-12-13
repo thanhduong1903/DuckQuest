@@ -22,6 +22,7 @@ import {
   Mic,
   MicOff,
   RotateCcw,
+  RotateCw,
   Search,
   Shield,
   Target,
@@ -143,6 +144,7 @@ export const OxfordLibraryView: React.FC<OxfordLibraryViewProps> = ({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedPreviewWord, setSelectedPreviewWord] = useState<VocabItem | null>(null);
   const [srsFeedbackNote, setSrsFeedbackNote] = useState<string | null>(null);
+  const [flippedCardIds, setFlippedCardIds] = useState<Record<string, boolean>>({});
 
   // Shadowing Mic inside Quick Practice Drawer
   const recController = useMemo(() => createSpeechRecognition(), []);
@@ -199,6 +201,10 @@ export const OxfordLibraryView: React.FC<OxfordLibraryViewProps> = ({
   useEffect(() => {
     setPage(1);
   }, [selectedCategory, selectedLevel, selectedPos, masteryFilter, searchQuery]);
+
+  useEffect(() => {
+    setFlippedCardIds({});
+  }, [page, selectedCategory, selectedLevel, selectedPos, masteryFilter, searchQuery]);
 
   // Reset mic & rating feedback whenever preview word changes
   useEffect(() => {
@@ -262,7 +268,7 @@ export const OxfordLibraryView: React.FC<OxfordLibraryViewProps> = ({
         roleTitleVi: `Chủ đề Văn phòng #${deckMeta.order}`,
         imageUrl:
           OXFORD_DECK_DUCK_IMAGES[selectedCategory] ??
-          '/src/assets/images/lobby_card_oxford_1796618870895.jpg',
+          '/src/assets/images/otter_study_library_1797083417738.jpg',
         vocab: filteredWords,
         exercises: { vocabulary: [], listening: [], speaking: [], reading: [], writing: [] },
       });
@@ -844,7 +850,7 @@ export const OxfordLibraryView: React.FC<OxfordLibraryViewProps> = ({
                                 roleTitleVi: `Chủ đề Văn phòng #${deck.meta.order}`,
                                 imageUrl:
                                   OXFORD_DECK_DUCK_IMAGES[deck.meta.id] ??
-                                  '/src/assets/images/lobby_card_oxford_1796618870895.jpg',
+                                  '/src/assets/images/otter_study_library_1797083417738.jpg',
                                 vocab: deck.vocab,
                                 exercises: {
                                   vocabulary: [],
@@ -1011,11 +1017,41 @@ export const OxfordLibraryView: React.FC<OxfordLibraryViewProps> = ({
                 <span>
                   Hiển thị <strong className="font-mono-num text-[#52E09A]">{filteredWords.length.toLocaleString('vi-VN')}</strong> từ
                   {activeCategoryMeta ? ` thuộc chủ đề "${activeCategoryMeta.titleVi}"` : ''}
-                  <span className="hidden sm:inline opacity-80"> · Chạm vào bất kỳ từ nào để luyện nói &amp; đánh giá SRS</span>
+                  <span className="hidden sm:inline opacity-80">
+                    {viewMode === 'grid'
+                      ? ' · Chạm thẻ để lật 3D xem nghĩa & ví dụ · Bấm Luyện từ để luyện nói & SRS'
+                      : ' · Chạm vào bất kỳ từ nào để luyện nói & đánh giá SRS'}
+                  </span>
                 </span>
-                <span className="font-mono-num text-xs text-[#EBE7F9]">
-                  Trang {Math.min(page, totalPages)} / {totalPages}
-                </span>
+                <div className="flex items-center gap-2.5">
+                  {viewMode === 'grid' && currentPageItems.length > 0 && (() => {
+                    const allFlipped = currentPageItems.every((w) => flippedCardIds[w.id]);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playTap();
+                          if (allFlipped) {
+                            setFlippedCardIds({});
+                          } else {
+                            const next: Record<string, boolean> = {};
+                            currentPageItems.forEach((w) => {
+                              next[w.id] = true;
+                            });
+                            setFlippedCardIds(next);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#221E43] dark:bg-[#191A2E] hover:bg-[#322C5D] border-2 border-[#181424] dark:border-[#4E517A] text-xs font-bold text-[#FFCA58] cursor-pointer transition-colors"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" />
+                        <span>{allFlipped ? 'Úp tất cả' : 'Lật tất cả'}</span>
+                      </button>
+                    );
+                  })()}
+                  <span className="font-mono-num text-xs text-[#EBE7F9]">
+                    Trang {Math.min(page, totalPages)} / {totalPages}
+                  </span>
+                </div>
               </div>
             </section>
 
@@ -1124,7 +1160,7 @@ export const OxfordLibraryView: React.FC<OxfordLibraryViewProps> = ({
                     })}
                   </div>
                 ) : (
-                  /* GRID CARD VIEW */
+                  /* GRID CARD VIEW (Smooth 3D Flippable Cards) */
                   <div
                     className={`grid grid-cols-1 md:grid-cols-2 ${
                       selectedPreviewWord ? 'xl:grid-cols-2' : 'lg:grid-cols-3'
@@ -1133,136 +1169,259 @@ export const OxfordLibraryView: React.FC<OxfordLibraryViewProps> = ({
                     {currentPageItems.map((item) => {
                       const isMastered = masteredSet.has(item.id);
                       const isSelected = selectedPreviewWord?.id === item.id;
+                      const isFlipped = Boolean(flippedCardIds[item.id]);
                       const topicMeta = item.officeCategory
                         ? OFFICE_TOPIC_MAP[item.officeCategory]
                         : undefined;
                       const isSpeaking = speakingWordId === item.id;
 
+                      const toggleFlip = () => {
+                        audioEngine.playTap();
+                        setFlippedCardIds((prev) => ({
+                          ...prev,
+                          [item.id]: !prev[item.id],
+                        }));
+                      };
+
+                      const cardSurfaceClass = isSelected
+                        ? 'bg-[#FFE380] dark:bg-[#4A3D1C] text-[#181424] dark:text-[#F2EFFA] border-[3px] border-[#181424] dark:border-[#FFCA58] shadow-[0_4px_0_#181424]'
+                        : isMastered
+                        ? 'bg-[#D7F7E6] dark:bg-[#1E3B2E] text-[#181424] dark:text-[#F2EFFA] border-[3px] border-[#181424] dark:border-[#52E09A] shadow-[0_4px_0_#181424]'
+                        : 'journal-inner-card';
+
+                      const backSurfaceClass = isSelected
+                        ? 'bg-[#FFF0B3] dark:bg-[#52431F] text-[#181424] dark:text-[#F2EFFA] border-[3px] border-[#181424] dark:border-[#FFCA58] shadow-[0_4px_0_#181424]'
+                        : isMastered
+                        ? 'bg-[#C4F2DA] dark:bg-[#1A3529] text-[#181424] dark:text-[#F2EFFA] border-[3px] border-[#181424] dark:border-[#52E09A] shadow-[0_4px_0_#181424]'
+                        : 'bg-[#FFFDF7] dark:bg-[#232542] text-[#181424] dark:text-[#F2EFFA] border-[3px] border-[#181424] dark:border-[#6B6EA3] shadow-[0_4px_0_#181424]';
+
                       return (
-                        <article
-                          key={item.id}
-                          onClick={() => {
-                            audioEngine.playTap();
-                            setSelectedPreviewWord(item);
-                          }}
-                          className={`rounded-2xl p-4 flex flex-col justify-between gap-3 transition-all cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#FFE380] dark:bg-[#4A3D1C] text-[#181424] dark:text-[#F2EFFA] border-[3px] border-[#181424] dark:border-[#FFCA58] shadow-[0_4px_0_#181424]'
-                              : isMastered
-                              ? 'bg-[#D7F7E6] dark:bg-[#1E3B2E] text-[#181424] dark:text-[#F2EFFA] border-[3px] border-[#181424] dark:border-[#52E09A] shadow-[0_4px_0_#181424]'
-                              : 'journal-inner-card hover:bg-[#F6F1E5] dark:hover:bg-[#323456]'
-                          }`}
-                        >
-                          <div className="space-y-2">
-                            <div className="flex items-start justify-between gap-2 text-[11px] font-bold text-[#554F73] dark:text-[#ACA6CF]">
-                              <span className="leading-snug min-w-0 break-words">
-                                <span className="font-mono-num text-[#181424] dark:text-[#F2EFFA]">
-                                  {item.cefrLevel ?? 'A1'}
-                                </span>
-                                <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>
-                                <span>{item.partOfSpeech}</span>
-                                {topicMeta && (
-                                  <>
-                                    <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>
-                                    <span className={isSelected || isMastered ? 'text-[#112A1E] dark:text-[#52E09A]' : theme.accentText}>
-                                      {topicMeta.titleVi}
-                                    </span>
-                                  </>
-                                )}
-                                {progress.vocabSrs?.[item.id] && (
-                                  <>
-                                    <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>
-                                    <span className="font-mono-num text-[#554F73] dark:text-[#CFC8F3]">
-                                      Box {progress.vocabSrs[item.id].box}/4
-                                    </span>
-                                  </>
-                                )}
-                              </span>
-
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleSpeakWord(item);
-                                }}
-                                aria-label={`Phát âm từ ${item.word}`}
-                                className={`h-8 w-8 rounded-lg border-2 border-[#181424] dark:border-[#4E517A] flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-                                  isSpeaking
-                                    ? 'bg-[#FFCA58] text-[#181424]'
-                                    : 'bg-[#F6F1E5] dark:bg-[#22243E] hover:bg-[#EAE5F5] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA]'
-                                }`}
-                              >
-                                <Volume2 className="w-4 h-4" />
-                              </button>
-                            </div>
-
-                            <div>
-                              <h3 className="font-cartoon text-xl font-bold text-[#181424] dark:text-[#F2EFFA] leading-tight break-words">
-                                {item.word}
-                              </h3>
-                              <div className={`text-sm sm:text-base font-bold ${isSelected || isMastered ? 'text-[#112A1E] dark:text-[#52E09A]' : theme.accentText} mt-0.5 leading-snug`}>
-                                {item.meaningVi}
-                              </div>
-                            </div>
-
+                        <div key={item.id} className="perspective-1400">
+                          <motion.article
+                            role="button"
+                            tabIndex={0}
+                            aria-pressed={isFlipped}
+                            aria-label={`${item.word} — ${isFlipped ? 'chạm để úp thẻ' : 'chạm để lật 3D xem nghĩa'}`}
+                            onClick={toggleFlip}
+                            onKeyDown={(e) => {
+                              if (e.target !== e.currentTarget) return;
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                toggleFlip();
+                              }
+                            }}
+                            animate={{ rotateY: isFlipped ? 180 : 0 }}
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.985 }}
+                            transition={{
+                              rotateY: { type: 'spring', stiffness: 215, damping: 23, mass: 0.85 },
+                              y: { duration: 0.16, ease: 'easeOut' },
+                              scale: { duration: 0.12 },
+                            }}
+                            className="flip-card-3d relative w-full min-h-[268px] cursor-pointer outline-none focus-visible:ring-4 focus-visible:ring-[#FFCA58]/80 rounded-2xl"
+                          >
+                            {/* FRONT FACE: English Word & Metadata */}
                             <div
-                              onClick={(e) => e.stopPropagation()}
-                              className="rounded-xl journal-soft-panel p-2.5 space-y-1"
+                              className={`flip-face-front absolute inset-0 rounded-2xl p-4 flex flex-col justify-between gap-3 ${cardSurfaceClass}`}
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <p className="text-xs sm:text-sm font-semibold text-[#181424] dark:text-[#F2EFFA] leading-snug">
-                                  &ldquo;{item.exampleEn}&rdquo;
-                                </p>
+                              <div className="flex items-start justify-between gap-2 text-[11px] font-bold text-[#554F73] dark:text-[#ACA6CF]">
+                                <span className="leading-snug min-w-0 break-words">
+                                  <span className="font-mono-num text-[#181424] dark:text-[#F2EFFA]">
+                                    {item.cefrLevel ?? 'A1'}
+                                  </span>
+                                  <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>
+                                  <span>{item.partOfSpeech}</span>
+                                  {topicMeta && (
+                                    <>
+                                      <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>
+                                      <span className={isSelected || isMastered ? 'text-[#112A1E] dark:text-[#52E09A]' : theme.accentText}>
+                                        {topicMeta.titleVi}
+                                      </span>
+                                    </>
+                                  )}
+                                  {progress.vocabSrs?.[item.id] && (
+                                    <>
+                                      <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>
+                                      <span className="font-mono-num text-[#554F73] dark:text-[#CFC8F3]">
+                                        Box {progress.vocabSrs[item.id].box}/4
+                                      </span>
+                                    </>
+                                  )}
+                                </span>
+
                                 <button
                                   type="button"
-                                  onClick={() => audioEngine.speakEnglish(item.exampleEn, 0.95)}
-                                  aria-label={`Nghe câu ví dụ của ${item.word}`}
-                                  className="p-1 rounded hover:bg-[#EAE5F5] dark:hover:bg-[#323456] shrink-0 cursor-pointer"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSpeakWord(item);
+                                  }}
+                                  aria-label={`Phát âm từ ${item.word}`}
+                                  className={`h-8 w-8 rounded-lg border-2 border-[#181424] dark:border-[#4E517A] flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                                    isSpeaking
+                                      ? 'bg-[#FFCA58] text-[#181424]'
+                                      : 'bg-[#F6F1E5] dark:bg-[#22243E] hover:bg-[#EAE5F5] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA]'
+                                  }`}
                                 >
-                                  <Volume2 className={`w-3.5 h-3.5 ${theme.accentText}`} />
+                                  <Volume2 className="w-4 h-4" />
                                 </button>
                               </div>
-                              <p className="text-xs text-[#322C4A] dark:text-[#D6D0F0] leading-snug">
-                                {item.exampleVi}
-                              </p>
-                            </div>
-                          </div>
 
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="pt-2 border-t-2 border-[#181424]/15 dark:border-[#4E517A] flex items-center justify-between gap-2"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (!isMastered) {
-                                  audioEngine.playCorrect(2);
-                                } else {
-                                  audioEngine.playTap();
-                                }
-                                onToggleMastered(item.id);
-                              }}
-                              className={`btn-game-3d flex-1 min-h-[38px] px-3 rounded-xl border-[2.5px] border-[#181424] dark:border-[#4E517A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                                isMastered
-                                  ? `${theme.mintBand}`
-                                  : 'bg-[#F6F1E5] dark:bg-[#22243E] hover:bg-[#EAE5F5] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA]'
-                              }`}
+                              <div className="flex-1 flex flex-col items-center justify-center text-center px-2 py-2">
+                                <h3 className="font-cartoon text-2xl sm:text-[26px] font-bold text-[#181424] dark:text-[#F2EFFA] leading-tight break-words">
+                                  {item.word}
+                                </h3>
+                                {item.ipa && (
+                                  <span className="mt-1 font-mono-num text-xs font-semibold text-[#554F73] dark:text-[#B9B3DF]">
+                                    {item.ipa}
+                                  </span>
+                                )}
+                                <span className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-bold text-[#554F73] dark:text-[#B9B3DF] bg-[#F6F1E5]/90 dark:bg-[#1E2038] border border-[#181424]/20 dark:border-[#4E517A] px-2.5 py-1 rounded-full">
+                                  <RotateCw className="w-3 h-3" />
+                                  <span>Chạm thẻ lật 3D xem nghĩa</span>
+                                </span>
+                              </div>
+
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="pt-2 border-t-2 border-[#181424]/15 dark:border-[#4E517A] flex items-center justify-between gap-2"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!isMastered) {
+                                      audioEngine.playCorrect(2);
+                                    } else {
+                                      audioEngine.playTap();
+                                    }
+                                    onToggleMastered(item.id);
+                                  }}
+                                  className={`btn-game-3d flex-1 min-h-[38px] px-3 rounded-xl border-[2.5px] border-[#181424] dark:border-[#4E517A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                                    isMastered
+                                      ? `${theme.mintBand}`
+                                      : 'bg-[#F6F1E5] dark:bg-[#22243E] hover:bg-[#EAE5F5] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA]'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="w-4 h-4" />
+                                  <span>{isMastered ? 'Đã thuộc' : 'Đánh dấu thuộc'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    audioEngine.playTap();
+                                    setSelectedPreviewWord(item);
+                                  }}
+                                  className={`min-h-[38px] px-3 rounded-xl ${theme.btnDashed} text-xs font-bold cursor-pointer`}
+                                >
+                                  Luyện từ
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* BACK FACE: Vietnamese Meaning & Example */}
+                            <div
+                              className={`flip-face-back absolute inset-0 rounded-2xl p-4 flex flex-col justify-between gap-2.5 overflow-hidden ${backSurfaceClass}`}
                             >
-                              <CheckCircle2 className="w-4 h-4" />
-                              <span>{isMastered ? 'Đã thuộc' : 'Đánh dấu thuộc'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                audioEngine.playTap();
-                                setSelectedPreviewWord(item);
-                              }}
-                              className={`min-h-[38px] px-3 rounded-xl ${theme.btnDashed} text-xs font-bold cursor-pointer`}
-                            >
-                              Luyện từ
-                            </button>
-                          </div>
-                        </article>
+                              {isFlipped && (
+                                <span
+                                  aria-hidden="true"
+                                  className="animate-flip-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/45 dark:via-white/15 to-transparent"
+                                />
+                              )}
+
+                              <div className="space-y-2 relative z-10 min-h-0 flex-1 flex flex-col">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#554F73] dark:text-[#ACA6CF]">
+                                      <span className="font-mono-num text-[#181424] dark:text-[#F2EFFA]">
+                                        {item.word}
+                                      </span>
+                                      <span aria-hidden="true" className="opacity-45">·</span>
+                                      <span>{item.partOfSpeech}</span>
+                                    </div>
+                                    <div className={`text-base sm:text-lg font-cartoon font-bold ${isSelected || isMastered ? 'text-[#112A1E] dark:text-[#52E09A]' : theme.accentText} leading-snug line-clamp-2`}>
+                                      {item.meaningVi}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleSpeakWord(item);
+                                      }}
+                                      aria-label={`Phát âm từ ${item.word}`}
+                                      className={`h-8 w-8 rounded-lg border-2 border-[#181424] dark:border-[#4E517A] flex items-center justify-center cursor-pointer transition-colors ${
+                                        isSpeaking
+                                          ? 'bg-[#FFCA58] text-[#181424]'
+                                          : 'bg-[#F6F1E5] dark:bg-[#22243E] hover:bg-[#EAE5F5] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA]'
+                                      }`}
+                                    >
+                                      <Volume2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="rounded-xl journal-soft-panel p-2.5 space-y-1 flex-1 flex flex-col justify-center"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <p className="text-xs font-semibold text-[#181424] dark:text-[#F2EFFA] leading-snug line-clamp-2">
+                                      &ldquo;{item.exampleEn}&rdquo;
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => audioEngine.speakEnglish(item.exampleEn, 0.95)}
+                                      aria-label={`Nghe câu ví dụ của ${item.word}`}
+                                      className="p-1 rounded hover:bg-[#EAE5F5] dark:hover:bg-[#323456] shrink-0 cursor-pointer"
+                                    >
+                                      <Volume2 className={`w-3.5 h-3.5 ${theme.accentText}`} />
+                                    </button>
+                                  </div>
+                                  <p className="text-[11px] text-[#322C4A] dark:text-[#D6D0F0] leading-snug line-clamp-2">
+                                    {item.exampleVi}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="relative z-10 pt-2 border-t-2 border-[#181424]/15 dark:border-[#4E517A] flex items-center justify-between gap-2"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!isMastered) {
+                                      audioEngine.playCorrect(2);
+                                    } else {
+                                      audioEngine.playTap();
+                                    }
+                                    onToggleMastered(item.id);
+                                  }}
+                                  className={`btn-game-3d flex-1 min-h-[38px] px-3 rounded-xl border-[2.5px] border-[#181424] dark:border-[#4E517A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                                    isMastered
+                                      ? `${theme.mintBand}`
+                                      : 'bg-[#F6F1E5] dark:bg-[#22243E] hover:bg-[#EAE5F5] dark:hover:bg-[#323456] text-[#181424] dark:text-[#F2EFFA]'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="w-4 h-4" />
+                                  <span>{isMastered ? 'Đã thuộc' : 'Đánh dấu thuộc'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    audioEngine.playTap();
+                                    setSelectedPreviewWord(item);
+                                  }}
+                                  className={`min-h-[38px] px-3 rounded-xl ${theme.btnDashed} text-xs font-bold cursor-pointer`}
+                                >
+                                  Luyện từ
+                                </button>
+                              </div>
+                            </div>
+                          </motion.article>
+                        </div>
                       );
                     })}
                   </div>

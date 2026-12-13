@@ -1,6 +1,10 @@
 {
   "name": "OfficeQuest — Tiếng Anh Công Sở",
   "description": "Game học tiếng Anh cho người đi làm với lộ trình từ A1 đến C1, luyện từ vựng trực quan, 4 kỹ năng Nghe Nói Đọc Viết và bài kiểm tra định kỳ.",
-  "requestFramePermissions": ["microphone"],
-  "majorCapabilities": []
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

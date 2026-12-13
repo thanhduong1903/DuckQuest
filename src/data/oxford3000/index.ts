@@ -18,6 +18,8 @@ import { OXFORD_PART_09 } from './part09';
 import { OXFORD_PART_10 } from './part10';
 import { OXFORD_PART_11 } from './part11';
 import { C1_BUSINESS_TUPLES } from './c1Business';
+import { C1_BUSINESS_EXTRA_TUPLES } from './c1BusinessExtra';
+import { SUPPLEMENTAL_WORKPLACE_TUPLES } from './supplementalAnchors';
 
 export * from './categories';
 
@@ -100,6 +102,8 @@ const RAW_OXFORD_TUPLES: OxfordTuple[] = [
   ...OXFORD_PART_10,
   ...OXFORD_PART_11,
   ...C1_BUSINESS_TUPLES,
+  ...C1_BUSINESS_EXTRA_TUPLES,
+  ...SUPPLEMENTAL_WORKPLACE_TUPLES,
 ];
 
 function slugifyWord(word: string): string {
@@ -152,16 +156,16 @@ export const OXFORD_OFFICE_DECKS: OxfordOfficeDeck[] = OFFICE_TOPICS_META.map((m
 });
 
 export const OXFORD_DECK_DUCK_IMAGES: Record<OfficeTopicId, string> = {
-  office_communication: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
-  office_management: '/src/assets/images/duck_lesson_meeting_call_1796958898527.jpg',
-  office_hr: '/src/assets/images/lobby_card_campaign_1796618871184.jpg',
-  office_business: '/src/assets/images/duck_lesson_negotiation_deal_1796958902371.jpg',
-  office_tech: '/src/assets/images/duck_lesson_tech_analytics_1796958902454.jpg',
-  office_docs: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
-  office_time_travel: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
-  office_daily_life: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
-  office_society_law: '/src/assets/images/duck_lesson_negotiation_deal_1796958902371.jpg',
-  office_grammar_core: '/src/assets/images/lobby_card_oxford_1796618870895.jpg',
+  office_communication: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
+  office_management: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
+  office_hr: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
+  office_business: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
+  office_tech: '/src/assets/images/otter_tech_analytics_1797083421598.jpg',
+  office_docs: '/src/assets/images/otter_study_library_1797083417738.jpg',
+  office_time_travel: '/src/assets/images/otter_study_library_1797083417738.jpg',
+  office_daily_life: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
+  office_society_law: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
+  office_grammar_core: '/src/assets/images/otter_study_library_1797083417738.jpg',
 };
 
 export const OXFORD_OFFICE_TOPIC_MODULES: TopicModule[] = OXFORD_OFFICE_DECKS.map((deck) => ({
@@ -173,7 +177,7 @@ export const OXFORD_OFFICE_TOPIC_MODULES: TopicModule[] = OXFORD_OFFICE_DECKS.ma
   roleTitleVi: `Chủ đề Văn phòng #${deck.meta.order}`,
   imageUrl:
     OXFORD_DECK_DUCK_IMAGES[deck.meta.id] ??
-    '/src/assets/images/lobby_card_oxford_1796618870895.jpg',
+    '/src/assets/images/otter_study_library_1797083417738.jpg',
   vocab: deck.vocab,
   exercises: {
     vocabulary: [],
@@ -191,7 +195,7 @@ export const OXFORD_FULL_TOPIC_MODULE: TopicModule = {
   titleEn: 'Complete Oxford 3000 + C1 Business Edition',
   subtitleVi: `${OXFORD_3000_VOCAB.length} từ vựng cốt lõi A1–C1 chia theo 10 chủ đề công sở.`,
   roleTitleVi: 'Từ điển Oxford 3000',
-  imageUrl: '/src/assets/images/lobby_card_oxford_1796618870895.jpg',
+  imageUrl: '/src/assets/images/otter_study_library_1797083417738.jpg',
   vocab: OXFORD_3000_VOCAB,
   exercises: {
     vocabulary: [],

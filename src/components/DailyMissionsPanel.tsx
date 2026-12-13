@@ -71,7 +71,7 @@ export const DailyMissionsPanel: React.FC<DailyMissionsPanelProps> = ({
             {completedCount}/3 xong
           </span>
           <span aria-hidden="true" className="opacity-45">·</span>
-          <span>Đổi XP → Duck-Coin</span>
+          <span>Đổi XP → Xu Rái cá</span>
           {hasMissionBonus && (
             <>
               <span aria-hidden="true" className="opacity-45">·</span>

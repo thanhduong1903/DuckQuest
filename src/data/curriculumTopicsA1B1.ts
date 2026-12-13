@@ -9,7 +9,7 @@ export const EXPANSION_TOPICS_A1_B1: TopicModule[] = [
     titleEn: 'Office Gear & IT Helpdesk',
     subtitleVi: 'Hỏi mượn thiết bị, báo lỗi Wi-Fi, máy in và liên hệ bộ phận kỹ thuật nội bộ.',
     roleTitleVi: 'Vận hành chỗ ngồi',
-    imageUrl: '/src/assets/images/lobby_card_campaign_1796618871184.jpg',
+    imageUrl: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
     vocab: [
       {
         id: 'v_laptop',
@@ -378,7 +378,7 @@ export const EXPANSION_TOPICS_A1_B1: TopicModule[] = [
     titleEn: 'Client Calls & Reception',
     subtitleVi: 'Chuyển máy lịch sự, ghi lại lời nhắn qua điện thoại và tiếp đón khách đến văn phòng.',
     roleTitleVi: 'Điều phối đối ngoại',
-    imageUrl: '/src/assets/images/duck_lesson_meeting_call_1796958898527.jpg',
+    imageUrl: '/src/assets/images/otter_meeting_pitch_1797083419176.jpg',
     vocab: [
       {
         id: 'v_transfer_call',
@@ -749,7 +749,7 @@ export const EXPANSION_TOPICS_A1_B1: TopicModule[] = [
     titleEn: 'Business Travel & Expenses',
     subtitleVi: 'Đặt vé đi công tác, giữ hóa đơn, lập bảng kê và làm thủ tục hoàn ứng chi phí.',
     roleTitleVi: 'Chuyến công tác',
-    imageUrl: '/src/assets/images/duck_lesson_email_deadline_1796958900562.jpg',
+    imageUrl: '/src/assets/images/otter_study_library_1797083417738.jpg',
     vocab: [
       {
         id: 'v_itinerary',
@@ -1110,7 +1110,7 @@ export const EXPANSION_TOPICS_A1_B1: TopicModule[] = [
     titleEn: 'Status Reports & Team Feedback',
     subtitleVi: 'Viết báo cáo tiến độ mạch lạc, đánh giá rủi ro và góp ý xây dựng cho đồng nghiệp.',
     roleTitleVi: 'Điều phối dự án',
-    imageUrl: '/src/assets/images/duck_lesson_tech_analytics_1796958902454.jpg',
+    imageUrl: '/src/assets/images/otter_tech_analytics_1797083421598.jpg',
     vocab: [
       {
         id: 'v_milestone',
@@ -1481,7 +1481,7 @@ export const EXPANSION_TOPICS_A1_B1: TopicModule[] = [
     titleEn: 'Resolving Client Escalations',
     subtitleVi: 'Xin lỗi tinh tế, tìm nguyên nhân gốc, đề xuất đền bù hợp lý và giữ chân khách hàng.',
     roleTitleVi: 'Chăm sóc khách hàng',
-    imageUrl: '/src/assets/images/duck_lesson_coffee_chat_1796958898646.jpg',
+    imageUrl: '/src/assets/images/otter_office_coffee_1797083417994.jpg',
     vocab: [
       {
         id: 'v_apologize',
